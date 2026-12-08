@@ -1,3 +1,7 @@
 .venv/
 __pycache__/
 .env
+cloudflare/node_modules/
+cloudflare/.wrangler/
+cloudflare/.dev.vars
+cloudflare/dist/
