@@ -1,0 +1,13 @@
+[Unit]
+Description=Douyin share video downloader
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/dev/personal/projects/douyin-share-download
+ExecStart=%h/dev/personal/projects/douyin-share-download/.venv/bin/gunicorn --bind 127.0.0.1:3876 --workers 2 --threads 2 --timeout 120 app:app
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

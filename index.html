@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f4ef">
+<title>抖音视频下载</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; color: #162d28; background: #f5f4ef; font: 16px/1.6 'DM Sans', system-ui, sans-serif }
+main { width: min(100% - 36px, 660px); margin: clamp(40px, 13vh, 140px) auto }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 28px }
+.mark { flex: none; width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; color: #bfeea2; background: #173d33; font: bold 30px/1 system-ui }
+h1 { font-size: clamp(29px, 6vw, 42px); line-height: 1.2; margin: 0; letter-spacing: -.04em }
+form { background: #fff; border: 1px solid #d5dcd2; border-radius: 20px; padding: clamp(20px,5vw,36px); box-shadow: 0 8px 25px #203a2510 }
+label { display: block; font-size: 18px; font-weight: 650 }
+.hint { color: #4c6158; margin: 4px 0 18px }
+textarea { display: block; width: 100%; min-height: 154px; padding: 14px 16px; border: 1px solid #aebcb0; border-radius: 10px; background: #fafbf8; font: inherit; color: inherit; resize: vertical }
+textarea::placeholder { color: #607469 }
+button { display: block; margin: 20px 0 0; border: 0; border-radius: 10px; background: #174e3b; color: white; font: inherit; font-weight: 650; padding: 12px 24px; cursor: pointer }
+button:hover { background: #0d3b2c }
+:focus-visible { outline: 3px solid #50825d; outline-offset: 3px }
+@media(max-width: 540px) { button { width: 100% } }
+</style>
+</head>
+<body>
+<main>
+<header><span class="mark" aria-hidden="true">↓</span><h1>抖音视频下载</h1></header>
+<form action="download" method="post">
+<label for="share">分享文案或视频链接</label>
+<p class="hint" id="hint">从抖音复制后直接粘贴，整段文案也可以。</p>
+<textarea id="share" name="text" aria-describedby="hint" placeholder="https://v.douyin.com/…" maxlength="6000" required spellcheck="false"></textarea>
+<button type="submit">下载 MP4</button>
+</form>
+</main>
+</body>
+</html>
