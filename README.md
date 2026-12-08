@@ -66,3 +66,7 @@ systemctl --user disable --now douyin-share-download
 Docker 版使用 Playwright 镜像内的 Chromium，原生部署默认使用 Google Chrome。容器的浏览器沙箱配置取自 [Playwright 官方 seccomp 配置](https://github.com/microsoft/playwright/blob/v1.65.2/utils/docker/seccomp_profile.json)，随仓库提供[许可证](licenses/playwright-LICENSE)。
 
 选型时还评估过 [douyinVd](https://github.com/pwh-pwh/douyinVd) 和 [parse-video](https://github.com/wujunwei928/parse-video)（均为 MIT）。本应用最终采用官方嵌入播放器，没有依赖或调用这两个项目。
+
+## 许可证
+
+本项目代码采用 [MIT License](LICENSE) 开源。仓库中的 [`seccomp_profile.json`](seccomp_profile.json) 来自 Playwright，沿用其 [Apache-2.0 许可证](licenses/playwright-LICENSE)与[声明](licenses/playwright-NOTICE)。
