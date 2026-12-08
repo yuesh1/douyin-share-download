@@ -1,0 +1,10 @@
+services:
+  downloader:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3876}:3876"
+    shm_size: 512mb
+    security_opt:
+      - seccomp=./seccomp_profile.json

@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!app.py
+!index.html
+!pyproject.toml
+!uv.lock

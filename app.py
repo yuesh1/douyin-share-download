@@ -1,3 +1,4 @@
+import os
 import re
 from itertools import islice
 from pathlib import Path
@@ -60,7 +61,9 @@ def video_id(text):
 
 def player_detail(item_id):
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel='chrome', chromium_sandbox=True)
+        browser = playwright.chromium.launch(
+            channel=os.environ.get('BROWSER_CHANNEL', 'chrome'), chromium_sandbox=True
+        )
         try:
             page = browser.new_page(locale='zh-CN')
             def is_detail(response):
