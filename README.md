@@ -1,26 +1,28 @@
-# 抖音视频下载
+# Douyin Video Downloader
 
-一个可自托管的抖音视频下载页。在手机或电脑上粘贴整段分享文案或视频链接，点击「下载 MP4」即可保存文件。
+English | [简体中文](README.zh-CN.md)
 
-服务通过公开分享短链取得作品 ID，再用临时 Chrome 会话打开抖音官方嵌入播放器。按播放器提供的分辨率和文件大小选择播放版本，从抖音 CDN 流式返回，不转码，不在服务器保留视频。作品须能在嵌入播放器中公开播放。图集、直播和需要登录的作品不在此应用支持范围内。
+A self-hosted web page for downloading Douyin videos. Paste a full share message or video link on your phone or computer and click **"下载 MP4"** (Download MP4) to save the file.
 
-## Docker 一键部署
+The service extracts the video ID from a public share link and opens Douyin's official embed player in a temporary Chrome session. It selects the best playback stream by resolution and file size reported by the player, then streams the MP4 directly from Douyin's CDN without transcoding or storing videos on the server. Videos must be publicly playable in the embed player; image posts, livestreams, and login-gated videos are not supported.
 
-准备好 Docker 和 Compose 插件后运行：
+## One-Command Docker Deployment
+
+With Docker and the Compose plugin ready, run:
 
 ```sh
 git clone https://github.com/yuesh1/douyin-share-download.git && cd douyin-share-download && docker compose up -d --build
 ```
 
-打开 <http://127.0.0.1:3876>。浏览器和 Python 环境都在镜像内。首次构建会下载 [Microsoft 的 Playwright 基础镜像](https://playwright.dev/python/docs/docker) 和 [PyPI](https://pypi.org/) 上的依赖。
+Open <http://127.0.0.1:3876>. Both the browser and Python environment are bundled inside the image. The first build downloads [Microsoft's Playwright base image](https://playwright.dev/python/docs/docker) and Python dependencies from [PyPI](https://pypi.org/).
 
-若端口已占用，可在仓库目录运行 `PORT=3877 docker compose up -d --build`，然后访问 `http://127.0.0.1:3877`。要让手机访问，在已登录 Tailscale 的宿主机上运行 `tailscale serve --bg --https=10443 http://127.0.0.1:3876`，使用自定义端口时同步替换 `3876`。手机连上同一 tailnet 后打开命令输出的 HTTPS 地址。
+If port `3876` is already in use, run `PORT=3877 docker compose up -d --build` in the repository directory and visit `http://127.0.0.1:3877`. To access the page from your phone, run `tailscale serve --bg --https=10443 http://127.0.0.1:3876` on a host signed in to Tailscale (replacing `3876` if using a custom port), then open the HTTPS URL printed by the command on a phone connected to the same tailnet.
 
-更新用 `git pull --ff-only && docker compose up -d --build`，停用用 `docker compose down`。自定义端口也可以写入仓库目录的 `.env`，例如 `PORT=3877`，后续更新会沿用它。
+To update, run `git pull --ff-only && docker compose up -d --build`. To stop the service, run `docker compose down`. You can also write a custom port to `.env` in the repository directory (for example, `PORT=3877`) so future updates keep using it.
 
-## Linux 原生部署（systemd）
+## Native Linux Deployment (systemd)
 
-在 Linux 主机上安装 Google Chrome、Python 3.12 和 uv。要让自己的 Tailscale 设备访问下载页，先将主机接入同一 tailnet。以下命令使用 systemd 用户服务的默认安装目录：
+Install Google Chrome, Python 3.12, and `uv` on your Linux host. To access the page from your other Tailscale devices, join the host to your tailnet first. The commands below use the default directory configured in the systemd user service:
 
 ```sh
 mkdir -p ~/dev/personal/projects
@@ -32,41 +34,41 @@ systemctl --user enable --now "$PWD/douyin-share-download.service"
 tailscale serve --bg --https=10443 http://127.0.0.1:3876
 ```
 
-在已连接同一 tailnet 的设备上打开 `tailscale serve` 输出的 HTTPS 地址。本机也可通过 `http://127.0.0.1:3876` 访问。
+Open the HTTPS URL printed by `tailscale serve` on any device connected to the same tailnet. You can also access it locally at `http://127.0.0.1:3876`.
 
-若安装在其他目录，请先调整服务文件中的 `WorkingDirectory` 和 `ExecStart`。如需在退出登录后继续运行或开机自动启动，可运行 `loginctl enable-linger "$USER"`。更新后用 `systemctl --user restart douyin-share-download` 重启。日志可通过 `journalctl --user -u douyin-share-download` 查看。
+If you install the repository in a different directory, update `WorkingDirectory` and `ExecStart` in `douyin-share-download.service` first. To keep the service running after logout or start it automatically at boot, run `loginctl enable-linger "$USER"`. After updating, restart with `systemctl --user restart douyin-share-download`. Logs can be viewed with `journalctl --user -u douyin-share-download`.
 
-停用本应用：
+To disable the app:
 
 ```sh
 tailscale serve --https=10443 off
 systemctl --user disable --now douyin-share-download
 ```
 
-## 第三方服务与开源致谢
+## Third-Party Services & Open-Source Credits
 
-用户无需提供抖音账号、登录 Cookie 或 API Key。整段分享文案提交到自托管实例，服务端从中提取短链或作品 ID。下表列出下载流程的主要外部服务。
+Users do not need to provide a Douyin account, login cookie, or API key. The full share text is submitted to your self-hosted instance, which extracts the short link or video ID on the server. The table below lists the main external services contacted during download.
 
-| 服务 | 用途 | 主要发送的数据 |
+| Service | Purpose | Primary Data Sent |
 | --- | --- | --- |
-| 抖音短链 `v.douyin.com` | 将分享短链解析为作品地址（仅短链输入时访问） | 短链路径、服务器出口 IP 和常规请求头 |
-| 抖音[官方嵌入播放器](https://open.douyin.com/player/video)与 `www.douyin.com` | 在临时 Chrome 会话中取得作品和播放信息 | 作品 ID、服务器出口 IP、浏览器信息与语言，以及该会话中播放器自行设置的 Cookie 和发出的请求 |
-| 抖音 CDN `*.douyinvod.com` | 获取 MP4 | 播放器给出的媒体地址（含其参数）、播放器页面 Referer、服务器出口 IP 和常规请求头 |
-| [Tailscale](https://tailscale.com/)（可选） | 让自己的设备访问下载页 | 账号、设备和网络连接元数据 |
+| Douyin short links `v.douyin.com` | Resolves share short links to video URLs (contacted only for short-link inputs) | Short-link path, server egress IP, and standard HTTP headers |
+| Douyin [official embed player](https://open.douyin.com/player/video) & `www.douyin.com` | Fetches video and playback metadata in a temporary Chrome session | Video ID, server egress IP, browser info and locale, plus cookies and requests made by the player within that session |
+| Douyin CDN `*.douyinvod.com` | Downloads the MP4 | Media URL returned by the player (including its parameters), player page Referer, server egress IP, and standard HTTP headers |
+| [Tailscale](https://tailscale.com/) (optional) | Exposes the download page privately to your own devices | Account, device, and network connection metadata |
 
-使用 Tailscale 需要 Tailscale 账号；只在本机访问时不需要。启用其 HTTPS 证书后，设备名和 tailnet 域名会出现在公开的[证书透明度日志](https://tailscale.com/kb/1153/enabling-https)中。
+Using Tailscale requires a Tailscale account and is not needed for local-only access. Enabling Tailscale HTTPS certificates records your device name and tailnet domain in public [Certificate Transparency logs](https://tailscale.com/kb/1153/enabling-https).
 
-感谢以下开源运行依赖：
+Thanks to the following open-source runtime dependencies:
 
-- [Flask](https://github.com/pallets/flask)（BSD-3-Clause）
-- [Gunicorn](https://github.com/benoitc/gunicorn)（MIT）
-- [Playwright for Python](https://github.com/microsoft/playwright-python)（Apache-2.0）
-- [Requests](https://github.com/psf/requests)（Apache-2.0）
+- [Flask](https://github.com/pallets/flask) (BSD-3-Clause)
+- [Gunicorn](https://github.com/benoitc/gunicorn) (MIT)
+- [Playwright for Python](https://github.com/microsoft/playwright-python) (Apache-2.0)
+- [Requests](https://github.com/psf/requests) (Apache-2.0)
 
-Docker 版使用 Playwright 镜像内的 Chromium，原生部署默认使用 Google Chrome。容器的浏览器沙箱配置取自 [Playwright 官方 seccomp 配置](https://github.com/microsoft/playwright/blob/v1.65.2/utils/docker/seccomp_profile.json)，随仓库提供[许可证](licenses/playwright-LICENSE)。
+The Docker image uses Chromium from the Playwright base image, while native deployment defaults to Google Chrome. The container's browser sandbox profile is taken from [Playwright's official seccomp profile](https://github.com/microsoft/playwright/blob/v1.65.2/utils/docker/seccomp_profile.json), with its [license](licenses/playwright-LICENSE) included in this repository.
 
-选型时还评估过 [douyinVd](https://github.com/pwh-pwh/douyinVd) 和 [parse-video](https://github.com/wujunwei928/parse-video)（均为 MIT）。本应用最终采用官方嵌入播放器，没有依赖或调用这两个项目。
+During design evaluation, [douyinVd](https://github.com/pwh-pwh/douyinVd) and [parse-video](https://github.com/wujunwei928/parse-video) (both MIT) were also reviewed. This application ultimately uses the official embed player and does not depend on or call either project.
 
-## 许可证
+## License
 
-本项目代码采用 [MIT License](LICENSE) 开源。仓库中的 [`seccomp_profile.json`](seccomp_profile.json) 来自 Playwright，沿用其 [Apache-2.0 许可证](licenses/playwright-LICENSE)与[声明](licenses/playwright-NOTICE)。
+This project is licensed under the [MIT License](LICENSE). [`seccomp_profile.json`](seccomp_profile.json) is from Playwright and remains under its [Apache-2.0 license](licenses/playwright-LICENSE) and [notice](licenses/playwright-NOTICE).
