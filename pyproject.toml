@@ -1,5 +1,6 @@
 [project]
 name = "douyin-share-download"
 version = "1.0.0"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = ["flask>=3.1,<4", "gunicorn>=23,<30", "playwright>=1.55,<2", "requests>=2.32,<3"]
