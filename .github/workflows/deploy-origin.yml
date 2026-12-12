@@ -1,0 +1,58 @@
+name: Deploy Ubuntu Origin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app.py
+      - index.html
+      - Dockerfile
+      - compose.yaml
+      - pyproject.toml
+      - uv.lock
+      - seccomp_profile.json
+      - scripts/deploy-origin.sh
+      - .github/workflows/deploy-origin.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-origin
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Origin Before Deploy
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_ORIGIN_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies and run tests
+        run: |
+          uv sync --locked
+          uv run gunicorn --check-config app:app
+          uv run python -m unittest discover -s tests -v
+
+  deploy:
+    name: Deploy to Ubuntu (Docker Compose)
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_ORIGIN_DEPLOY == 'true'
+    runs-on: [self-hosted, linux, douyin-origin]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Update and restart Docker Compose service
+        env:
+          ORIGIN_DEPLOY_DIR: ${{ vars.ORIGIN_DEPLOY_DIR }}
+          ORIGIN_REPO_URL: https://github.com/${{ github.repository }}.git
+        run: bash scripts/deploy-origin.sh

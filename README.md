@@ -49,6 +49,8 @@ systemctl --user disable --now douyin-share-download
 
 If you want download history (Cloudflare D1), temporary MP4 caching with 24-hour auto-expiration (Cloudflare R2 + hourly Cron cleanup), and optional passcode login while keeping browser resolution on your self-hosted instance via Cloudflare Tunnel, see [cloudflare/README.md](cloudflare/README.md).
 
+For automated GitHub Actions CI/CD (auto-deploying both your Ubuntu Docker Compose origin via Self-Hosted Runner and Cloudflare Worker + D1 migrations), see [docs/CICD.md](docs/CICD.md).
+
 ## Third-Party Services & Open-Source Credits
 
 Users do not need to provide a Douyin account, login cookie, or API key. The full share text is submitted to your self-hosted instance, which extracts the short link or video ID on the server. The table below lists the main external services contacted during download.

@@ -49,6 +49,8 @@ systemctl --user disable --now douyin-share-download
 
 如需在 Cloudflare 上托管前端、保存下载记录（D1）、缓存临时 MP4（R2，默认 24 小时自动清理）并支持可选访问口令，同时继续通过自托管节点（配合 Cloudflare Tunnel）执行浏览器解析，请参阅 [cloudflare/README.zh-CN.md](cloudflare/README.zh-CN.md)。
 
+如需配置 GitHub Actions 自动发布流水线（通过 Self-Hosted Runner 自动更新 Ubuntu Docker Compose 节点，并自动执行 Cloudflare Worker 与 D1 迁移部署），请参阅 [docs/CICD.zh-CN.md](docs/CICD.zh-CN.md)。
+
 ## 第三方服务与开源致谢
 
 用户无需提供抖音账号、登录 Cookie 或 API Key。整段分享文案提交到自托管实例，服务端从中提取短链或作品 ID。下表列出下载流程的主要外部服务。
