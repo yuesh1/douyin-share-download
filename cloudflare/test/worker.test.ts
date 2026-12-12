@@ -9,10 +9,12 @@ import {
 import { cleanupExpiredCache } from '../src/cache';
 import { buildContentDisposition, extractDirectVideoId, resolveVideoId } from '../src/douyin';
 import { handleRequest } from '../src/index';
-import type { DownloadRow, Env } from '../src/types';
+import { validateWebhookUrl } from '../src/tasks';
+import type { DownloadRow, Env, TaskResponse, TaskRow, TaskStatus, WebhookStatus } from '../src/types';
 
 class MockD1Database {
   rows = new Map<string, DownloadRow>();
+  tasks = new Map<string, TaskRow>();
 
   prepare(sql: string) {
     const db = this;
@@ -24,14 +26,18 @@ class MockD1Database {
         return stmt;
       },
       async first<T>() {
-        if (sql.includes('WHERE video_id = ?')) {
+        if (sql.includes('FROM downloads') && sql.includes('WHERE video_id = ?')) {
           const row = db.rows.get(String(bound[0]));
+          return (row ? { ...row } : null) as T | null;
+        }
+        if (sql.includes('FROM tasks') && sql.includes('WHERE task_id = ?')) {
+          const row = db.tasks.get(String(bound[0]));
           return (row ? { ...row } : null) as T | null;
         }
         throw new Error(`Unhandled first SQL: ${sql}`);
       },
       async all<T>() {
-        if (sql.includes('ORDER BY last_downloaded_at DESC')) {
+        if (sql.includes('FROM downloads') && sql.includes('ORDER BY last_downloaded_at DESC')) {
           const limit = Number(bound[0]);
           const offset = Number(bound[1]);
           const results = [...db.rows.values()]
@@ -47,6 +53,26 @@ class MockD1Database {
             .filter((r) => r.r2_key !== null && r.expires_at !== null && r.expires_at <= nowIso)
             .slice(0, limit)
             .map((r) => ({ video_id: r.video_id, r2_key: r.r2_key }));
+          return { results: results as T[] };
+        }
+        if (sql.includes('FROM tasks') && sql.includes('WHERE status = ?')) {
+          const status = String(bound[0]) as TaskStatus;
+          const limit = Number(bound[1]);
+          const offset = Number(bound[2]);
+          const results = [...db.tasks.values()]
+            .filter((t) => t.status === status)
+            .sort((a, b) => b.created_at.localeCompare(a.created_at))
+            .slice(offset, offset + limit)
+            .map((t) => ({ ...t }));
+          return { results: results as T[] };
+        }
+        if (sql.includes('FROM tasks') && sql.includes('ORDER BY created_at DESC')) {
+          const limit = Number(bound[0]);
+          const offset = Number(bound[1]);
+          const results = [...db.tasks.values()]
+            .sort((a, b) => b.created_at.localeCompare(a.created_at))
+            .slice(offset, offset + limit)
+            .map((t) => ({ ...t }));
           return { results: results as T[] };
         }
         throw new Error(`Unhandled all SQL: ${sql}`);
@@ -81,6 +107,138 @@ class MockD1Database {
               created_at: createdAt,
               last_downloaded_at: lastDownloadedAt,
             });
+          }
+          return { success: true };
+        }
+        if (sql.startsWith('INSERT INTO tasks')) {
+          const [
+            task_id,
+            status,
+            source_text,
+            video_id,
+            title,
+            file_size,
+            cached,
+            expires_at,
+            error,
+            error_status,
+            webhook_url,
+            webhook_status,
+            webhook_http_status,
+            webhook_error,
+            created_at,
+            updated_at,
+            completed_at,
+          ] = bound as [
+            string,
+            TaskStatus,
+            string,
+            string | null,
+            string | null,
+            number | null,
+            number,
+            string | null,
+            string | null,
+            number | null,
+            string | null,
+            WebhookStatus | null,
+            number | null,
+            string | null,
+            string,
+            string,
+            string | null,
+          ];
+          db.tasks.set(task_id, {
+            task_id,
+            status,
+            source_text,
+            video_id,
+            title,
+            file_size,
+            cached,
+            expires_at,
+            error,
+            error_status,
+            webhook_url,
+            webhook_status,
+            webhook_http_status,
+            webhook_error,
+            created_at,
+            updated_at,
+            completed_at,
+          });
+          return { success: true };
+        }
+        if (sql.includes('UPDATE tasks') && sql.includes("SET status = 'processing'")) {
+          const [videoId, updatedAt, taskId] = bound as [string | null, string, string];
+          const task = db.tasks.get(taskId);
+          if (task) {
+            task.status = 'processing';
+            task.video_id = videoId ?? task.video_id;
+            task.updated_at = updatedAt;
+          }
+          return { success: true };
+        }
+        if (sql.includes('UPDATE tasks') && sql.includes("SET status = 'completed'")) {
+          const [videoId, title, fileSize, cached, expiresAt, updatedAt, completedAt, taskId] = bound as [
+            string,
+            string,
+            number | null,
+            number,
+            string | null,
+            string,
+            string,
+            string,
+          ];
+          const task = db.tasks.get(taskId);
+          if (task) {
+            task.status = 'completed';
+            task.video_id = videoId;
+            task.title = title;
+            task.file_size = fileSize;
+            task.cached = cached;
+            task.expires_at = expiresAt;
+            task.error = null;
+            task.error_status = null;
+            task.updated_at = updatedAt;
+            task.completed_at = completedAt;
+          }
+          return { success: true };
+        }
+        if (sql.includes('UPDATE tasks') && sql.includes("SET status = 'failed'")) {
+          const [videoId, error, errorStatus, updatedAt, completedAt, taskId] = bound as [
+            string | null,
+            string,
+            number,
+            string,
+            string,
+            string,
+          ];
+          const task = db.tasks.get(taskId);
+          if (task) {
+            task.status = 'failed';
+            task.video_id = videoId ?? task.video_id;
+            task.error = error;
+            task.error_status = errorStatus;
+            task.updated_at = updatedAt;
+            task.completed_at = completedAt;
+          }
+          return { success: true };
+        }
+        if (sql.includes('UPDATE tasks') && sql.includes('SET webhook_status = ?')) {
+          const [webhookStatus, httpStatus, webhookError, updatedAt, taskId] = bound as [
+            WebhookStatus,
+            number | null,
+            string | null,
+            string,
+            string,
+          ];
+          const task = db.tasks.get(taskId);
+          if (task) {
+            task.webhook_status = webhookStatus;
+            task.webhook_http_status = httpStatus;
+            task.webhook_error = webhookError;
+            task.updated_at = updatedAt;
           }
           return { success: true };
         }
@@ -130,6 +288,19 @@ interface StoredR2Entry {
 
 class MockR2Bucket {
   objects = new Map<string, StoredR2Entry>();
+
+  async head(key: string) {
+    const entry = this.objects.get(key);
+    if (!entry) {
+      return null;
+    }
+    return {
+      key,
+      size: entry.bytes.length,
+      httpMetadata: entry.httpMetadata,
+      customMetadata: entry.customMetadata,
+    };
+  }
 
   async get(key: string, options?: { range?: Headers | R2Range }) {
     const entry = this.objects.get(key);
@@ -444,5 +615,249 @@ describe('hybrid cache, history, range requests, and cron cleanup', () => {
     const cookie = buildSessionSetCookie('123.abc', false);
     expect(cookie).toContain('HttpOnly');
     expect(cookie).not.toContain('Secure');
+  });
+});
+
+describe('async task API (/api/v1/tasks), API_TOKEN auth, and webhooks', () => {
+  it('validates webhook URLs and blocks SSRF/private hosts', () => {
+    expect(validateWebhookUrl(undefined)).toBeNull();
+    expect(validateWebhookUrl('')).toBeNull();
+    expect(validateWebhookUrl('https://hooks.example.com/douyin')).toBe('https://hooks.example.com/douyin');
+    expect(() => validateWebhookUrl('http://hooks.example.com/douyin')).toThrow();
+    expect(() => validateWebhookUrl('https://localhost/hook')).toThrow();
+    expect(() => validateWebhookUrl('https://127.0.0.1/hook')).toThrow();
+    expect(() => validateWebhookUrl('https://192.168.1.10/hook')).toThrow();
+    expect(() => validateWebhookUrl('https://10.0.0.1/hook')).toThrow();
+    expect(() => validateWebhookUrl('https://169.254.169.254/latest')).toThrow();
+    expect(() => validateWebhookUrl('https://user:pass@hooks.example.com/hook')).toThrow();
+  });
+
+  it('enforces API_TOKEN on /api/v1/tasks and allows Bearer or X-API-Key (including /videos/:id when APP_PASSWORD is set)', async () => {
+    const { env } = createTestEnv({
+      API_TOKEN: 'api-secret-123',
+      APP_PASSWORD: 'web-password',
+    });
+    const { ctx } = createMockCtx();
+
+    const unauth = await handleRequest(new Request('https://dl.example.com/api/v1/tasks'), env, ctx);
+    expect(unauth.status).toBe(401);
+
+    const wrong = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        headers: { Authorization: 'Bearer wrong' },
+      }),
+      env,
+      ctx
+    );
+    expect(wrong.status).toBe(401);
+
+    const bearerOk = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        headers: { Authorization: 'Bearer api-secret-123' },
+      }),
+      env,
+      ctx
+    );
+    expect(bearerOk.status).toBe(200);
+
+    const headerOk = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        headers: { 'X-API-Key': 'api-secret-123' },
+      }),
+      env,
+      ctx
+    );
+    expect(headerOk.status).toBe(200);
+
+    // API_TOKEN also works on /api/history when APP_PASSWORD is enabled.
+    const histOk = await handleRequest(
+      new Request('https://dl.example.com/api/history', {
+        headers: { Authorization: 'Bearer api-secret-123' },
+      }),
+      env,
+      ctx
+    );
+    expect(histOk.status).toBe(200);
+  });
+
+  it('creates an async task (202), processes in background into R2, delivers signed webhook, and returns 200 immediately on cache hit', async () => {
+    const { env, db, r2 } = createTestEnv({ API_TOKEN: 'svc-token' });
+    const { ctx, flush } = createMockCtx();
+    const videoId = '7401234567890123456';
+    const mp4Bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50, 9, 8, 7, 6]);
+    let originCalls = 0;
+    const webhookCalls: Array<{ url: string; headers: Headers; body: string }> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://hooks.example.com/douyin') {
+        webhookCalls.push({
+          url,
+          headers: new Headers(init?.headers),
+          body: String(init?.body || ''),
+        });
+        return new Response('ok', { status: 200 });
+      }
+      if (url === 'https://origin.example.com/download') {
+        originCalls += 1;
+        return new Response(mp4Bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': 'video/mp4',
+            'Content-Length': String(mp4Bytes.length),
+            'X-Video-Id': videoId,
+            'X-Video-Title': encodeURIComponent('异步测试视频'),
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+
+    // 1. Submit async task -> 202 Accepted
+    const createResp = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer svc-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          text: `复制打开抖音 https://www.douyin.com/video/${videoId}`,
+          webhookUrl: 'https://hooks.example.com/douyin',
+          webhookSecret: 'hook-secret',
+        }),
+      }),
+      env,
+      ctx,
+      mockFetch
+    );
+    expect(createResp.status).toBe(202);
+    const created = (await createResp.json()) as TaskResponse;
+    expect(created.status).toBe('pending');
+    expect(created.videoId).toBe(videoId);
+    expect(created.statusUrl).toBe(`https://dl.example.com/api/v1/tasks/${created.taskId}`);
+    expect(created.downloadUrl).toBeNull();
+
+    // 2. Run background job
+    await flush();
+
+    // 3. Poll task -> completed with R2 cache & delivered webhook
+    const pollResp = await handleRequest(
+      new Request(`https://dl.example.com/api/v1/tasks/${created.taskId}`, {
+        headers: { Authorization: 'Bearer svc-token' },
+      }),
+      env,
+      ctx
+    );
+    expect(pollResp.status).toBe(200);
+    const completed = (await pollResp.json()) as TaskResponse;
+    expect(completed.status).toBe('completed');
+    expect(completed.videoId).toBe(videoId);
+    expect(completed.title).toBe('异步测试视频');
+    expect(completed.fileSize).toBe(mp4Bytes.length);
+    expect(completed.cached).toBe(true);
+    expect(completed.downloadUrl).toBe(`https://dl.example.com/videos/${videoId}`);
+    expect(completed.webhook?.status).toBe('delivered');
+    expect(completed.webhook?.httpStatus).toBe(200);
+
+    expect(originCalls).toBe(1);
+    expect(r2.objects.has(`videos/${videoId}.mp4`)).toBe(true);
+    expect(db.rows.get(videoId)?.r2_key).toBe(`videos/${videoId}.mp4`);
+
+    // Verify signed webhook payload
+    expect(webhookCalls).toHaveLength(1);
+    expect(webhookCalls[0].headers.get('X-Douyin-Event')).toBe('task.completed');
+    expect(webhookCalls[0].headers.get('X-Douyin-Task-Id')).toBe(created.taskId);
+    expect(webhookCalls[0].headers.get('X-Webhook-Signature')).toMatch(/^sha256=[0-9a-f]{64}$/);
+    const hookJson = JSON.parse(webhookCalls[0].body) as { event: string; task: TaskResponse };
+    expect(hookJson.event).toBe('task.completed');
+    expect(hookJson.task.downloadUrl).toBe(`https://dl.example.com/videos/${videoId}`);
+
+    // 4. Submit same video ID again -> fast-path 200 OK cache hit without hitting origin
+    const hitResp = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        method: 'POST',
+        headers: {
+          'X-API-Key': 'svc-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: videoId }),
+      }),
+      env,
+      ctx,
+      mockFetch
+    );
+    expect(hitResp.status).toBe(200);
+    const hitBody = (await hitResp.json()) as TaskResponse;
+    expect(hitBody.status).toBe('completed');
+    expect(hitBody.cached).toBe(true);
+    expect(hitBody.downloadUrl).toBe(`https://dl.example.com/videos/${videoId}`);
+    expect(originCalls).toBe(1);
+
+    // 5. List completed tasks
+    const listResp = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks?status=completed', {
+        headers: { Authorization: 'Bearer svc-token' },
+      }),
+      env,
+      ctx
+    );
+    expect(listResp.status).toBe(200);
+    const listJson = (await listResp.json()) as { items: TaskResponse[] };
+    expect(listJson.items).toHaveLength(2);
+  });
+
+  it('marks task failed and sends task.failed webhook when origin returns an error', async () => {
+    const { env } = createTestEnv({ API_TOKEN: 'svc-token' });
+    const { ctx, flush } = createMockCtx();
+    const webhookEvents: string[] = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://hooks.example.com/fail') {
+        webhookEvents.push(new Headers(init?.headers).get('X-Douyin-Event') || '');
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({ error: '作品不存在或已设为私密。' }), {
+        status: 422,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const createResp = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer svc-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          text: 'https://www.douyin.com/video/7401234567890123456',
+          webhookUrl: 'https://hooks.example.com/fail',
+        }),
+      }),
+      env,
+      ctx,
+      mockFetch
+    );
+    expect(createResp.status).toBe(202);
+    const created = (await createResp.json()) as TaskResponse;
+
+    await flush();
+
+    const pollResp = await handleRequest(
+      new Request(`https://dl.example.com/api/v1/tasks/${created.taskId}`, {
+        headers: { Authorization: 'Bearer svc-token' },
+      }),
+      env,
+      ctx
+    );
+    const failed = (await pollResp.json()) as TaskResponse;
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toBe('作品不存在或已设为私密。');
+    expect(failed.errorStatus).toBe(422);
+    expect(failed.downloadUrl).toBeNull();
+    expect(failed.webhook?.status).toBe('delivered');
+    expect(webhookEvents).toEqual(['task.failed']);
   });
 });

@@ -10,6 +10,43 @@ export function isAuthEnabled(env: Env): boolean {
   return typeof env.APP_PASSWORD === 'string' && env.APP_PASSWORD.length > 0;
 }
 
+export function isApiTokenEnabled(env: Env): boolean {
+  return typeof env.API_TOKEN === 'string' && env.API_TOKEN.length > 0;
+}
+
+export function extractApiToken(request: Request): string | null {
+  const authHeader = request.headers.get('Authorization');
+  if (authHeader) {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    if (match && match[1].trim()) {
+      return match[1].trim();
+    }
+  }
+  const apiKey = request.headers.get('X-API-Key');
+  if (apiKey && apiKey.trim()) {
+    return apiKey.trim();
+  }
+  return null;
+}
+
+export async function hasValidApiToken(request: Request, env: Env): Promise<boolean> {
+  if (!isApiTokenEnabled(env)) {
+    return false;
+  }
+  const provided = extractApiToken(request);
+  if (!provided) {
+    return false;
+  }
+  return verifyPassword(provided, env.API_TOKEN!);
+}
+
+export async function isApiAuthorized(request: Request, env: Env, nowMs = Date.now()): Promise<boolean> {
+  if (isApiTokenEnabled(env)) {
+    return hasValidApiToken(request, env);
+  }
+  return isAuthenticated(request, env, nowMs);
+}
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 1) {
@@ -112,6 +149,9 @@ export function getCookieValue(cookieHeader: string | null, name: string): strin
 
 export async function isAuthenticated(request: Request, env: Env, nowMs = Date.now()): Promise<boolean> {
   if (!isAuthEnabled(env)) {
+    return true;
+  }
+  if (await hasValidApiToken(request, env)) {
     return true;
   }
   const token = getCookieValue(request.headers.get('Cookie'), SESSION_COOKIE_NAME);

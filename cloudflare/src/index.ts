@@ -2,6 +2,7 @@ import {
   buildClearSessionCookie,
   buildSessionSetCookie,
   createSessionToken,
+  isApiAuthorized,
   isAuthEnabled,
   isAuthenticated,
   sanitizeNextPath,
@@ -20,6 +21,7 @@ import {
   rowToHistoryItem,
 } from './db';
 import { isValidVideoId, resolveVideoId } from './douyin';
+import { handleCreateTask, handleGetTask, handleListTasks } from './tasks';
 import { AppError, getCacheTtlHours, type Env } from './types';
 import { renderErrorPage, renderHomePage, renderLoginPage } from './ui';
 
@@ -168,6 +170,38 @@ export async function handleRequest(
   try {
     if (request.method === 'GET' && path === '/healthz') {
       return jsonResponse({ ok: true });
+    }
+
+    if (path === '/api/v1/tasks' || path.startsWith('/api/v1/tasks/')) {
+      if (!(await isApiAuthorized(request, env))) {
+        return jsonResponse(
+          { error: 'API 鉴权失败，请提供有效的 Authorization: Bearer <API_TOKEN> 或 X-API-Key。' },
+          401
+        );
+      }
+
+      if (path === '/api/v1/tasks') {
+        if (request.method === 'POST') {
+          const { status, body } = await handleCreateTask(request, env, ctx, url.origin, fetcher);
+          return jsonResponse(body, status);
+        }
+        if (request.method === 'GET') {
+          const result = await handleListTasks(url, env, url.origin);
+          return jsonResponse(result);
+        }
+        return jsonResponse({ error: '不支持的请求方法。' }, 405);
+      }
+
+      const taskMatch = /^\/api\/v1\/tasks\/([^/]+)$/.exec(path);
+      if (taskMatch) {
+        if (request.method === 'GET') {
+          const task = await handleGetTask(decodeURIComponent(taskMatch[1]), env, url.origin);
+          return jsonResponse(task);
+        }
+        return jsonResponse({ error: '不支持的请求方法。' }, 405);
+      }
+
+      return jsonResponse({ error: '接口不存在。' }, 404);
     }
 
     if (path === '/login') {

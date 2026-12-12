@@ -39,13 +39,156 @@ function parseContentLength(headerValue: string | null): number | null {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function getExpiryMs(object: R2ObjectBody, record: DownloadRow | null): number | null {
+function getExpiryMs(object: R2Object, record: DownloadRow | null): number | null {
   const raw = object.customMetadata?.expiresAt || record?.expires_at || null;
   if (!raw) {
     return null;
   }
   const parsed = Date.parse(raw);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+export interface PreparedVideoResult {
+  videoId: string;
+  title: string;
+  fileSize: number | null;
+  cached: boolean;
+  expiresAt: string | null;
+}
+
+export async function findValidCachedVideo(
+  env: Env,
+  videoId: string,
+  nowMs = Date.now()
+): Promise<PreparedVideoResult | null> {
+  const r2Key = r2KeyForVideo(videoId);
+  const [object, record] = await Promise.all([
+    env.VIDEO_CACHE.head(r2Key),
+    getDownloadRecord(env.DB, videoId),
+  ]);
+
+  if (!object) {
+    if (record?.r2_key) {
+      await clearCacheMetadata(env.DB, videoId).catch(() => {});
+    }
+    return null;
+  }
+
+  const expiryMs = getExpiryMs(object, record);
+  if (expiryMs !== null && expiryMs <= nowMs) {
+    await Promise.all([
+      env.VIDEO_CACHE.delete(r2Key),
+      clearCacheMetadata(env.DB, videoId),
+    ]).catch(() => {});
+    return null;
+  }
+
+  return {
+    videoId,
+    title: record?.title || object.customMetadata?.title || '抖音视频',
+    fileSize: object.size,
+    cached: true,
+    expiresAt: expiryMs !== null ? new Date(expiryMs).toISOString() : (record?.expires_at ?? null),
+  };
+}
+
+export async function prepareVideoForTask(
+  env: Env,
+  params: {
+    videoId: string;
+    sourceText: string;
+    forceRefresh?: boolean;
+    fetcher?: typeof fetch;
+    nowMs?: number;
+  }
+): Promise<PreparedVideoResult> {
+  const fetcher = params.fetcher ?? fetch;
+  const nowMs = params.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (!params.forceRefresh) {
+    const hit = await findValidCachedVideo(env, params.videoId, nowMs);
+    if (hit) {
+      return hit;
+    }
+  }
+
+  const originBase = getOriginBaseUrl(env);
+  const formBody = new URLSearchParams({
+    text: `https://www.douyin.com/video/${params.videoId}`,
+  });
+
+  let originResp: Response;
+  try {
+    originResp = await fetcher(`${originBase}/download`, {
+      method: 'POST',
+      headers: buildOriginHeaders(env, {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      }),
+      body: formBody.toString(),
+    });
+  } catch {
+    throw new AppError('无法连接到自托管解析节点，请检查隧道或服务状态。', 502);
+  }
+
+  if (!originResp.ok) {
+    const message = await extractOriginErrorMessage(
+      originResp,
+      '暂时无法从自托管解析节点获取视频，请稍后再试。'
+    );
+    throw new AppError(message, originResp.status >= 400 && originResp.status < 600 ? originResp.status : 502);
+  }
+
+  if (!originResp.body) {
+    throw new AppError('自托管解析节点未返回视频流。', 502);
+  }
+
+  const title = extractTitleFromOriginHeaders(originResp.headers) || '抖音视频';
+  const contentLength = parseContentLength(originResp.headers.get('Content-Length'));
+
+  await recordDownloadEvent(env.DB, {
+    videoId: params.videoId,
+    title,
+    sourceText: params.sourceText,
+    fileSize: contentLength,
+    nowIso,
+  });
+
+  const maxCacheBytes = getMaxCacheBytes(env);
+  const canCache = contentLength !== null && contentLength > 0 && contentLength <= maxCacheBytes;
+
+  if (!canCache) {
+    await originResp.body.cancel().catch(() => {});
+    return {
+      videoId: params.videoId,
+      title,
+      fileSize: contentLength,
+      cached: false,
+      expiresAt: null,
+    };
+  }
+
+  const ttlHours = getCacheTtlHours(env);
+  const expiresAt = new Date(nowMs + ttlHours * 3600 * 1000).toISOString();
+  const r2Key = r2KeyForVideo(params.videoId);
+
+  await storeStreamInR2(env, {
+    videoId: params.videoId,
+    title,
+    r2Key,
+    contentLength,
+    stream: originResp.body,
+    nowIso,
+    expiresAt,
+  });
+
+  return {
+    videoId: params.videoId,
+    title,
+    fileSize: contentLength,
+    cached: true,
+    expiresAt,
+  };
 }
 
 function buildRangeHeaders(

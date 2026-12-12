@@ -51,6 +51,9 @@ npx wrangler secret put ORIGIN_URL
 # Recommended: must match ORIGIN_TOKEN on your self-hosted origin
 npx wrangler secret put ORIGIN_TOKEN
 
+# Recommended: API token protecting /api/v1/* async task endpoints (Authorization: Bearer or X-API-Key)
+npx wrangler secret put API_TOKEN
+
 # Optional: set a passcode to enable built-in login protection
 # Leave unset if you use Cloudflare Access (Zero Trust) or want open access
 npx wrangler secret put APP_PASSWORD

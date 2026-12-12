@@ -7,6 +7,9 @@ ORIGIN_URL=http://127.0.0.1:3876
 # Recommended: shared secret matching ORIGIN_TOKEN on your self-hosted origin
 ORIGIN_TOKEN=
 
+# Recommended: API token protecting /api/v1/* async endpoints via Authorization: Bearer or X-API-Key
+API_TOKEN=
+
 # Optional: set a passcode to enable built-in login protection (leave empty if using Cloudflare Access or public)
 APP_PASSWORD=
 
