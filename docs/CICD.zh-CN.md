@@ -75,7 +75,8 @@
    | Secret | `CLOUDFLARE_ACCOUNT_ID` | 必填 | 你的 Cloudflare Account ID |
    | Variable | `CLOUDFLARE_D1_DATABASE_ID` | 必填 | D1 的 `database_id`（部署时动态注入，无需提交到公开仓库的 `wrangler.toml`） |
    | Variable | `ENABLE_CLOUDFLARE_DEPLOY` | 必填 | 设为 `true` 开启 `main` 分支自动部署 |
-   | Variable | `CLOUDFLARE_WORKER_URL` | 可选 | 部署后的访问地址（如 `https://douyin.你的域名`），用于自动校验 `/healthz` |
+   | Variable | `CLOUDFLARE_CUSTOM_DOMAIN` | 可选 | Worker 自定义域名（如 `douyin.你的域名`），部署时自动注入 `custom_domain = true` 路由（需为 API Token 附加对应 Zone 的 `Workers Routes: Edit`、`DNS: Edit`、`Zone: Read`） |
+   | Variable | `CLOUDFLARE_WORKER_URL` | 可选 | 部署后的访问地址（如 `https://douyin.你的域名`），用于自动校验 `/healthz`（若已配置 `CLOUDFLARE_CUSTOM_DOMAIN` 会自动推导） |
    | Variable | `CACHE_TTL_HOURS` | 可选 | 覆盖默认的 `24` 小时 R2 缓存保留时长 |
    | Variable | `MAX_CACHE_MB` | 可选 | 覆盖默认的 `100` MiB 单文件缓存上限 |
    | Variable | `CLOUDFLARE_D1_DATABASE_NAME` | 可选 | 覆盖默认 D1 名称 `douyin-share-download` |

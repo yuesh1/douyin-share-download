@@ -76,7 +76,8 @@ Run these one-time steps on your Ubuntu server where Docker Compose is installed
    | Secret | `CLOUDFLARE_ACCOUNT_ID` | Yes | Your Cloudflare Account ID |
    | Variable | `CLOUDFLARE_D1_DATABASE_ID` | Yes | D1 `database_id` UUID (injected at deploy time so you don't need to commit it to `wrangler.toml`) |
    | Variable | `ENABLE_CLOUDFLARE_DEPLOY` | Yes | Set to `true` to auto-deploy on pushes to `main` |
-   | Variable | `CLOUDFLARE_WORKER_URL` | Optional | Deployed URL (e.g. `https://douyin.example.com`) for post-deploy `/healthz` smoke test |
+   | Variable | `CLOUDFLARE_CUSTOM_DOMAIN` | Optional | Worker custom domain (e.g. `douyin.example.com`), injected as `custom_domain = true` at deploy time (requires Zone `Workers Routes: Edit`, `DNS: Edit`, `Zone: Read` on the API Token) |
+   | Variable | `CLOUDFLARE_WORKER_URL` | Optional | Deployed URL (e.g. `https://douyin.example.com`) for post-deploy `/healthz` smoke test (automatically inferred if `CLOUDFLARE_CUSTOM_DOMAIN` is set) |
    | Variable | `CACHE_TTL_HOURS` | Optional | Override default `24` hour R2 cache TTL |
    | Variable | `MAX_CACHE_MB` | Optional | Override default `100` MiB max cached MP4 size |
    | Variable | `CLOUDFLARE_D1_DATABASE_NAME` | Optional | Override default `douyin-share-download` |
