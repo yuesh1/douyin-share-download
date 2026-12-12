@@ -1,0 +1,15 @@
+# Copy to .dev.vars for local `npm run dev` testing.
+# In production, set these via `npx wrangler secret put <NAME>`.
+
+# Required: URL of your self-hosted Python/Docker origin (e.g., via Cloudflare Tunnel)
+ORIGIN_URL=http://127.0.0.1:3876
+
+# Recommended: shared secret matching ORIGIN_TOKEN on your self-hosted origin
+ORIGIN_TOKEN=
+
+# Optional: set a passcode to enable built-in login protection (leave empty if using Cloudflare Access or public)
+APP_PASSWORD=
+
+# Optional: Cloudflare Access Service Token headers if your Tunnel origin is also gated by Cloudflare Access
+CF_ACCESS_CLIENT_ID=
+CF_ACCESS_CLIENT_SECRET=

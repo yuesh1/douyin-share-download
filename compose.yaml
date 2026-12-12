@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PORT:-3876}:3876"
+    environment:
+      ORIGIN_TOKEN: ${ORIGIN_TOKEN:-}
     shm_size: 512mb
     security_opt:
       - seccomp=./seccomp_profile.json

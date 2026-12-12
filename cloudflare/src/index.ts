@@ -1,0 +1,292 @@
+import {
+  buildClearSessionCookie,
+  buildSessionSetCookie,
+  createSessionToken,
+  isAuthEnabled,
+  isAuthenticated,
+  sanitizeNextPath,
+  verifyPassword,
+} from './auth';
+import {
+  cleanupExpiredCache,
+  fetchFromOriginAndCache,
+  r2KeyForVideo,
+  tryServeCachedVideo,
+} from './cache';
+import {
+  clearCacheMetadata,
+  deleteDownloadRecord,
+  listDownloads,
+  rowToHistoryItem,
+} from './db';
+import { isValidVideoId, resolveVideoId } from './douyin';
+import { AppError, getCacheTtlHours, type Env } from './types';
+import { renderErrorPage, renderHomePage, renderLoginPage } from './ui';
+
+function wantsJson(request: Request): boolean {
+  const accept = request.headers.get('Accept') || '';
+  return accept.includes('application/json');
+}
+
+function htmlResponse(html: string, status = 200, extraHeaders?: HeadersInit): Response {
+  const headers = new Headers(extraHeaders);
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Cache-Control', 'private, no-store');
+  return new Response(html, { status, headers });
+}
+
+function jsonResponse(data: unknown, status = 200, extraHeaders?: HeadersInit): Response {
+  const headers = new Headers(extraHeaders);
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  headers.set('Cache-Control', 'private, no-store');
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function errorResponse(request: Request, message: string, status: number): Response {
+  if (wantsJson(request) || new URL(request.url).pathname.startsWith('/api/')) {
+    return jsonResponse({ error: message }, status);
+  }
+  return htmlResponse(renderErrorPage(message), status);
+}
+
+function checkSameOrigin(request: Request): void {
+  const origin = request.headers.get('Origin');
+  if (!origin) {
+    return;
+  }
+  const reqHost = new URL(request.url).host;
+  let originHost = '';
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    throw new AppError('请在下载页面内提交请求。', 403);
+  }
+  if (originHost !== reqHost) {
+    throw new AppError('请在下载页面内提交请求。', 403);
+  }
+}
+
+async function handleLoginPost(request: Request, env: Env, url: URL): Promise<Response> {
+  checkSameOrigin(request);
+  if (!isAuthEnabled(env)) {
+    return Response.redirect(new URL('/', url).toString(), 302);
+  }
+
+  const form = await request.formData();
+  const password = String(form.get('password') || '');
+  const nextPath = sanitizeNextPath(String(form.get('next') || '/'));
+
+  const valid = await verifyPassword(password, env.APP_PASSWORD!);
+  if (!valid) {
+    return htmlResponse(renderLoginPage({ error: '访问口令不正确，请重试。', next: nextPath }), 401);
+  }
+
+  const token = await createSessionToken(env.APP_PASSWORD!);
+  const isSecure = url.protocol === 'https:';
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: nextPath,
+      'Set-Cookie': buildSessionSetCookie(token, isSecure),
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+async function handleDownloadPost(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  fetcher: typeof fetch
+): Promise<Response> {
+  checkSameOrigin(request);
+
+  const contentType = request.headers.get('Content-Type') || '';
+  let text = '';
+  if (contentType.includes('application/json')) {
+    const body = (await request.json().catch(() => null)) as { text?: unknown } | null;
+    text = typeof body?.text === 'string' ? body.text : '';
+  } else {
+    const form = await request.formData();
+    text = String(form.get('text') || '');
+  }
+
+  if (text.length > 32 * 1024) {
+    throw new AppError('提交内容过长。', 413);
+  }
+
+  const videoId = await resolveVideoId(text, env, fetcher);
+
+  const cached = await tryServeCachedVideo(request, env, ctx, {
+    videoId,
+    sourceText: text,
+  });
+  if (cached) {
+    return cached;
+  }
+
+  return fetchFromOriginAndCache(env, ctx, {
+    videoId,
+    sourceText: text,
+    fetcher,
+  });
+}
+
+async function handleVideoGet(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  videoId: string,
+  fetcher: typeof fetch
+): Promise<Response> {
+  if (!isValidVideoId(videoId)) {
+    throw new AppError('无效的视频 ID。', 400);
+  }
+
+  const cached = await tryServeCachedVideo(request, env, ctx, { videoId });
+  if (cached) {
+    return cached;
+  }
+
+  return fetchFromOriginAndCache(env, ctx, {
+    videoId,
+    sourceText: '',
+    fetcher,
+  });
+}
+
+export async function handleRequest(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  fetcher: typeof fetch = fetch
+): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const isSecure = url.protocol === 'https:';
+
+  try {
+    if (request.method === 'GET' && path === '/healthz') {
+      return jsonResponse({ ok: true });
+    }
+
+    if (path === '/login') {
+      if (request.method === 'GET') {
+        if (!isAuthEnabled(env) || (await isAuthenticated(request, env))) {
+          return Response.redirect(new URL('/', url).toString(), 302);
+        }
+        const nextPath = sanitizeNextPath(url.searchParams.get('next'));
+        return htmlResponse(renderLoginPage({ next: nextPath }));
+      }
+      if (request.method === 'POST') {
+        return handleLoginPost(request, env, url);
+      }
+      return errorResponse(request, '不支持的请求方法。', 405);
+    }
+
+    if (path === '/logout' && request.method === 'POST') {
+      checkSameOrigin(request);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: isAuthEnabled(env) ? '/login' : '/',
+          'Set-Cookie': buildClearSessionCookie(isSecure),
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
+    if (!(await isAuthenticated(request, env))) {
+      if (wantsJson(request) || path.startsWith('/api/')) {
+        return jsonResponse({ error: '请先输入访问口令登录。' }, 401);
+      }
+      const nextParam = encodeURIComponent(sanitizeNextPath(path + url.search));
+      return Response.redirect(new URL(`/login?next=${nextParam}`, url).toString(), 302);
+    }
+
+    if (request.method === 'GET' && path === '/') {
+      return htmlResponse(
+        renderHomePage({
+          authEnabled: isAuthEnabled(env),
+          cacheTtlHours: getCacheTtlHours(env),
+        })
+      );
+    }
+
+    if (request.method === 'POST' && path === '/download') {
+      return await handleDownloadPost(request, env, ctx, fetcher);
+    }
+
+    const videoMatch = /^\/videos\/([^/]+)$/.exec(path);
+    if (request.method === 'GET' && videoMatch) {
+      return await handleVideoGet(request, env, ctx, decodeURIComponent(videoMatch[1]), fetcher);
+    }
+
+    if (request.method === 'GET' && path === '/api/history') {
+      const limit = Number(url.searchParams.get('limit') || '50');
+      const offset = Number(url.searchParams.get('offset') || '0');
+      const rows = await listDownloads(
+        env.DB,
+        Number.isFinite(limit) ? limit : 50,
+        Number.isFinite(offset) ? offset : 0
+      );
+      const nowMs = Date.now();
+      return jsonResponse({
+        items: rows.map((row) => rowToHistoryItem(row, nowMs)),
+        cacheTtlHours: getCacheTtlHours(env),
+      });
+    }
+
+    const historyDelMatch = /^\/api\/history\/([^/]+)$/.exec(path);
+    if (request.method === 'DELETE' && historyDelMatch) {
+      checkSameOrigin(request);
+      const videoId = decodeURIComponent(historyDelMatch[1]);
+      if (!isValidVideoId(videoId)) {
+        throw new AppError('无效的视频 ID。', 400);
+      }
+      const deleted = await deleteDownloadRecord(env.DB, videoId);
+      if (deleted?.r2_key) {
+        await env.VIDEO_CACHE.delete(deleted.r2_key);
+      } else {
+        await env.VIDEO_CACHE.delete(r2KeyForVideo(videoId));
+      }
+      return jsonResponse({ deleted: Boolean(deleted), videoId });
+    }
+
+    const cacheDelMatch = /^\/api\/cache\/([^/]+)$/.exec(path);
+    if (request.method === 'DELETE' && cacheDelMatch) {
+      checkSameOrigin(request);
+      const videoId = decodeURIComponent(cacheDelMatch[1]);
+      if (!isValidVideoId(videoId)) {
+        throw new AppError('无效的视频 ID。', 400);
+      }
+      await env.VIDEO_CACHE.delete(r2KeyForVideo(videoId));
+      await clearCacheMetadata(env.DB, videoId);
+      return jsonResponse({ cleared: true, videoId });
+    }
+
+    return errorResponse(request, '页面不存在。', 404);
+  } catch (err) {
+    if (err instanceof AppError) {
+      return errorResponse(request, err.message, err.status);
+    }
+    console.error('Unhandled Worker error:', err);
+    return errorResponse(request, '服务暂时不可用，请稍后重试。', 500);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return handleRequest(request, env, ctx);
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      cleanupExpiredCache(env).then(({ deletedCount }) => {
+        if (deletedCount > 0) {
+          console.log(`Purged ${deletedCount} expired cached video(s) from R2.`);
+        }
+      })
+    );
+  },
+};

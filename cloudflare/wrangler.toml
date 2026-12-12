@@ -1,0 +1,24 @@
+name = "douyin-share-download"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Temporary R2 video cache TTL in hours (default: 24 hours).
+CACHE_TTL_HOURS = "24"
+# Maximum single MP4 size (in MiB) eligible for R2 temporary caching.
+# Larger videos are streamed directly without caching.
+MAX_CACHE_MB = "100"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "douyin-share-download"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "VIDEO_CACHE"
+bucket_name = "douyin-share-download-cache"
+
+[triggers]
+# Clean up expired R2 video objects hourly while keeping download history in D1.
+crons = ["0 * * * *"]

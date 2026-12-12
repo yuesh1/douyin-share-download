@@ -1,3 +1,4 @@
+import hmac
 import os
 import re
 from itertools import islice
@@ -128,6 +129,8 @@ def video_response(detail, item_id):
     result = Response(stream(), mimetype='video/mp4')
     result.call_on_close(upstream.close)
     result.headers['Content-Disposition'] = f"attachment; filename=\"douyin-{item_id}.mp4\"; filename*=UTF-8''{quote(filename, safe='')}"
+    result.headers['X-Video-Id'] = item_id
+    result.headers['X-Video-Title'] = quote(title or '抖音视频', safe='')
     size = upstream.headers.get('Content-Length')
     if size and size.isdecimal():
         result.content_length = int(size)
@@ -135,8 +138,31 @@ def video_response(detail, item_id):
     return result
 
 
+def require_origin_token():
+    expected = os.environ.get('ORIGIN_TOKEN', '')
+    if not expected:
+        return
+    provided = request.headers.get('X-Origin-Token', '')
+    if not hmac.compare_digest(provided, expected):
+        raise DownloadError('回源鉴权失败。', 401)
+
+
+@app.post('/api/resolve')
+def resolve():
+    require_origin_token()
+    payload = request.get_json(silent=True) if request.is_json else None
+    text = payload.get('text', '') if isinstance(payload, dict) else request.form.get('text', '')
+    if not isinstance(text, str):
+        raise DownloadError('请粘贴抖音视频分享文案、短链接或视频页面地址。', 400)
+    try:
+        return jsonify(video_id=video_id(text))
+    except requests.RequestException:
+        raise DownloadError('暂时无法解析这条抖音短链，请稍后再试。', 502) from None
+
+
 @app.post('/download')
 def download():
+    require_origin_token()
     origin = request.headers.get('Origin')
     if origin and urlsplit(origin).netloc != request.host:
         raise DownloadError('请在下载页面内提交链接。', 403)
