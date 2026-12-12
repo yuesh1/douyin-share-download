@@ -45,6 +45,24 @@ button:hover, .btn:hover { background: #0d3b2c }
 .item-actions { display: flex; flex-wrap: wrap; gap: 8px }
 .empty { color: #5b6e64; font-size: 14px; margin: 8px 0 0 }
 .error-banner { margin: 0 0 16px; padding: 11px 14px; border-radius: 10px; background: #fdf0ef; border: 1px solid #f0c2be; color: #8c2620; font-size: 14px }
+.api-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px }
+.stat-box { border: 1px solid #e1e6df; border-radius: 12px; padding: 11px 13px; background: #fafbf8 }
+.stat-label { font-size: 12px; color: #5b6e64; margin: 0 0 4px }
+.stat-val { font-size: 14px; font-weight: 650; margin: 0; word-break: break-all; display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.ep-list { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px }
+.ep-item { border: 1px solid #e1e6df; border-radius: 12px; padding: 10px 13px; background: #fafbf8; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 14px }
+.method { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; padding: 2px 7px; border-radius: 6px; font: 700 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em }
+.method-post { background: #174e3b; color: #d8f5c7 }
+.method-get { background: #e3ece5; color: #173d33 }
+.ep-path { font: 600 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #162d28 }
+.ep-desc { color: #4c6158; font-size: 13px }
+.code-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px }
+.tab-group { display: flex; flex-wrap: wrap; gap: 6px }
+.tab-btn { background: #edf1ec; color: #1d3b32; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px }
+.tab-btn:hover { background: #dfe7de }
+.tab-btn.active { background: #174e3b; color: #fff }
+.code-block { margin: 0; padding: 14px 16px; border-radius: 12px; background: #132822; color: #e8f1eb; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre }
+.badge-warn { background: #fdf3dc; color: #7c4a03 }
 @media(max-width: 540px) {
   .primary-submit { width: 100% }
   .item-actions { width: 100% }
@@ -54,11 +72,61 @@ button:hover, .btn:hover { background: #0d3b2c }
 
 export function renderHomePage(options: {
   authEnabled: boolean;
+  apiTokenEnabled: boolean;
+  originConfigured: boolean;
+  baseUrl: string;
   cacheTtlHours: number;
+  maxCacheMb: number;
 }): string {
   const logoutHtml = options.authEnabled
     ? `<form action="/logout" method="post" style="margin:0"><button type="submit" class="btn-secondary">退出登录</button></form>`
     : '';
+  const safeBaseUrl = escapeHtml(options.baseUrl.replace(/\/+$/, ''));
+  const apiAuthBadge = options.apiTokenEnabled
+    ? `<span class="badge badge-cached">已启用 API_TOKEN</span>`
+    : `<span class="badge badge-warn">未配置 API_TOKEN</span>`;
+  const originBadge = options.originConfigured
+    ? `<span class="badge badge-cached">已连接回源</span>`
+    : `<span class="badge badge-warn">未配置 ORIGIN_URL</span>`;
+  const authHeaderLine = options.apiTokenEnabled
+    ? `  -H "Authorization: Bearer &lt;API_TOKEN&gt;" \\\n`
+    : '';
+  const pollAuthHeaderLine = options.apiTokenEnabled
+    ? ` \\\n  -H "X-API-Key: &lt;API_TOKEN&gt;"`
+    : '';
+
+  const createSnippet = `curl -X POST "${safeBaseUrl}/api/v1/tasks" \\
+${authHeaderLine}  -H "Content-Type: application/json" \\
+  -d '{
+    "text": "复制打开抖音 https://v.douyin.com/xxxx/",
+    "webhookUrl": "https://your-service.example.com/webhooks/douyin",
+    "webhookSecret": "optional-hmac-secret"
+  }'`;
+
+  const pollSnippet = `# 1. 轮询任务状态（pending -> processing -> completed / failed）
+curl "${safeBaseUrl}/api/v1/tasks/&lt;taskId&gt;"${pollAuthHeaderLine}
+
+# 2. 完成后直接下载 MP4（支持 HTTP Range 分片）
+curl -L -o video.mp4 "${safeBaseUrl}/videos/&lt;videoId&gt;"`;
+
+  const webhookSnippet = `POST https://your-service.example.com/webhooks/douyin
+X-Douyin-Event: task.completed
+X-Douyin-Task-Id: &lt;taskId&gt;
+X-Webhook-Signature: sha256=&lt;HMAC-SHA256-hex&gt;
+
+{
+  "event": "task.completed",
+  "task": {
+    "taskId": "&lt;taskId&gt;",
+    "status": "completed",
+    "videoId": "7401234567890123456",
+    "title": "视频标题",
+    "fileSize": 4194304,
+    "cached": true,
+    "downloadUrl": "${safeBaseUrl}/videos/7401234567890123456",
+    "expiresAt": "2026-12-13T09:30:05.000Z"
+  }
+}`;
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -100,6 +168,71 @@ export function renderHomePage(options: {
   </div>
   <p id="history-status" class="empty">正在加载记录…</p>
   <ul id="history-list" class="list"></ul>
+</section>
+
+<section class="card" aria-labelledby="api-heading">
+  <div class="section-head">
+    <div>
+      <h2 id="api-heading">异步 API 接入</h2>
+      <p class="sub">供其他服务异步调用：提交链接后立即返回 202 任务号，支持轮询与可选 Webhook 签名回调。</p>
+    </div>
+    <button type="button" id="copy-base-btn" class="btn-secondary" data-copy="${safeBaseUrl}">复制域名</button>
+  </div>
+
+  <div class="api-status-grid">
+    <div class="stat-box">
+      <p class="stat-label">API Base URL</p>
+      <p class="stat-val"><code>${safeBaseUrl}</code></p>
+    </div>
+    <div class="stat-box">
+      <p class="stat-label">接口鉴权</p>
+      <p class="stat-val">${apiAuthBadge}<span>${options.apiTokenEnabled ? 'Bearer / X-API-Key' : '当前开放调用'}</span></p>
+    </div>
+    <div class="stat-box">
+      <p class="stat-label">解析回源 &amp; 缓存</p>
+      <p class="stat-val">${originBadge}<span>${escapeHtml(String(options.cacheTtlHours))}h · ≤${escapeHtml(String(options.maxCacheMb))}MB</span></p>
+    </div>
+  </div>
+
+  <ul class="ep-list">
+    <li class="ep-item">
+      <span class="method method-post">POST</span>
+      <code class="ep-path">/api/v1/tasks</code>
+      <span class="ep-desc">创建异步任务（命中缓存秒回 200，否则返回 202；支持 <code>webhookUrl</code>、<code>webhookSecret</code>、<code>forceRefresh</code>）</span>
+    </li>
+    <li class="ep-item">
+      <span class="method method-get">GET</span>
+      <code class="ep-path">/api/v1/tasks/:taskId</code>
+      <span class="ep-desc">查询任务状态（<code>pending</code> / <code>processing</code> / <code>completed</code> / <code>failed</code>）与 <code>downloadUrl</code></span>
+    </li>
+    <li class="ep-item">
+      <span class="method method-get">GET</span>
+      <code class="ep-path">/api/v1/tasks</code>
+      <span class="ep-desc">分页列出近期任务（支持 <code>?status=&amp;limit=&amp;offset=</code>）</span>
+    </li>
+    <li class="ep-item">
+      <span class="method method-get">GET</span>
+      <code class="ep-path">/videos/:videoId</code>
+      <span class="ep-desc">下载 MP4 文件（R2 缓存命中零出口流量，支持 HTTP <code>Range</code> 分片）</span>
+    </li>
+    <li class="ep-item">
+      <span class="method method-get">GET</span>
+      <code class="ep-path">/healthz</code>
+      <span class="ep-desc">健康检查（返回 <code>{"ok":true}</code>）</span>
+    </li>
+  </ul>
+
+  <div class="code-tabs">
+    <div class="tab-group" role="tablist" aria-label="API 调用示例">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="create">创建任务</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="poll">轮询与下载</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="webhook">Webhook 回调</button>
+    </div>
+    <button type="button" id="copy-code-btn" class="btn-secondary btn-small">复制示例</button>
+  </div>
+  <pre class="code-block" data-panel="create"><code>${createSnippet}</code></pre>
+  <pre class="code-block" data-panel="poll" hidden><code>${pollSnippet}</code></pre>
+  <pre class="code-block" data-panel="webhook" hidden><code>${webhookSnippet}</code></pre>
 </section>
 </main>
 
@@ -244,6 +377,52 @@ export function renderHomePage(options: {
     setTimeout(loadHistory, 3500);
     setTimeout(loadHistory, 8000);
   });
+
+  const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
+  const codePanels = Array.from(document.querySelectorAll('.code-block'));
+  const copyCodeBtn = document.getElementById('copy-code-btn');
+  const copyBaseBtn = document.getElementById('copy-base-btn');
+
+  async function copyText(text, btn, idleLabel) {
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = '已复制';
+      setTimeout(() => { btn.textContent = idleLabel; }, 1600);
+    } catch {
+      btn.textContent = '复制失败';
+      setTimeout(() => { btn.textContent = idleLabel; }, 1600);
+    }
+  }
+
+  for (const btn of tabBtns) {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-tab');
+      for (const b of tabBtns) {
+        const active = b === btn;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+      for (const panel of codePanels) {
+        panel.hidden = panel.getAttribute('data-panel') !== target;
+      }
+    });
+  }
+
+  if (copyCodeBtn) {
+    copyCodeBtn.addEventListener('click', () => {
+      const activePanel = codePanels.find((p) => !p.hidden);
+      if (activePanel) {
+        copyText(activePanel.textContent || '', copyCodeBtn, '复制示例');
+      }
+    });
+  }
+
+  if (copyBaseBtn) {
+    copyBaseBtn.addEventListener('click', () => {
+      copyText(copyBaseBtn.getAttribute('data-copy') || window.location.origin, copyBaseBtn, '复制域名');
+    });
+  }
+
   loadHistory();
 })();
 </script>

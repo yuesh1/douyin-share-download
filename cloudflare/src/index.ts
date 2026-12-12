@@ -3,6 +3,7 @@ import {
   buildSessionSetCookie,
   createSessionToken,
   isApiAuthorized,
+  isApiTokenEnabled,
   isAuthEnabled,
   isAuthenticated,
   sanitizeNextPath,
@@ -22,7 +23,7 @@ import {
 } from './db';
 import { isValidVideoId, resolveVideoId } from './douyin';
 import { handleCreateTask, handleGetTask, handleListTasks } from './tasks';
-import { AppError, getCacheTtlHours, type Env } from './types';
+import { AppError, getCacheTtlHours, getMaxCacheBytes, type Env } from './types';
 import { renderErrorPage, renderHomePage, renderLoginPage } from './ui';
 
 function wantsJson(request: Request): boolean {
@@ -242,7 +243,11 @@ export async function handleRequest(
       return htmlResponse(
         renderHomePage({
           authEnabled: isAuthEnabled(env),
+          apiTokenEnabled: isApiTokenEnabled(env),
+          originConfigured: Boolean((env.ORIGIN_URL || '').trim()),
+          baseUrl: url.origin,
           cacheTtlHours: getCacheTtlHours(env),
+          maxCacheMb: Math.max(1, Math.round(getMaxCacheBytes(env) / (1024 * 1024))),
         })
       );
     }

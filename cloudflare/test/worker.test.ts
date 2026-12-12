@@ -860,4 +860,26 @@ describe('async task API (/api/v1/tasks), API_TOKEN auth, and webhooks', () => {
     expect(failed.webhook?.status).toBe('delivered');
     expect(webhookEvents).toEqual(['task.failed']);
   });
+
+  it('renders API integration status and examples on the home page without leaking secrets', async () => {
+    const { env } = createTestEnv({
+      API_TOKEN: 'super-secret-api-token',
+      ORIGIN_URL: 'https://private-origin.example.com',
+      ORIGIN_TOKEN: 'super-secret-origin-token',
+    });
+    const { ctx } = createMockCtx();
+
+    const resp = await handleRequest(new Request('https://dl.example.com/'), env, ctx);
+    expect(resp.status).toBe(200);
+    const html = await resp.text();
+
+    expect(html).toContain('异步 API 接入');
+    expect(html).toContain('https://dl.example.com');
+    expect(html).toContain('/api/v1/tasks');
+    expect(html).toContain('已启用 API_TOKEN');
+    expect(html).toContain('已连接回源');
+    expect(html).not.toContain('super-secret-api-token');
+    expect(html).not.toContain('super-secret-origin-token');
+    expect(html).not.toContain('private-origin.example.com');
+  });
 });
