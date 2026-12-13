@@ -1218,7 +1218,7 @@ describe('security hardening (fail-closed, headers, robots.txt, CSRF)', () => {
     expect(await robots.text()).toBe('User-agent: *\nDisallow: /\n');
     expect(robots.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(robots.headers.get('X-Frame-Options')).toBe('DENY');
-    expect(robots.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(robots.headers.get('Referrer-Policy')).toBe('same-origin');
     expect(robots.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
 
     const loginPage = await handleRequest(new Request('https://dl.example.com/login'), env, ctx);
@@ -1231,11 +1231,11 @@ describe('security hardening (fail-closed, headers, robots.txt, CSRF)', () => {
     expect(redirectResp.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
   });
 
-  it('rejects cross-site POST requests via Sec-Fetch-Site', async () => {
+  it('rejects cross-site POST requests while allowing same-origin form posts with Origin: null', async () => {
     const { env } = createTestEnv({ APP_PASSWORD: 'pass' });
     const { ctx } = createMockCtx();
 
-    const resp = await handleRequest(
+    const crossSiteResp = await handleRequest(
       new Request('https://dl.example.com/login', {
         method: 'POST',
         headers: {
@@ -1247,6 +1247,22 @@ describe('security hardening (fail-closed, headers, robots.txt, CSRF)', () => {
       env,
       ctx
     );
-    expect(resp.status).toBe(403);
+    expect(crossSiteResp.status).toBe(403);
+
+    const nullOriginResp = await handleRequest(
+      new Request('https://dl.example.com/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Origin: 'null',
+          'Sec-Fetch-Site': 'same-origin',
+        },
+        body: 'password=pass',
+      }),
+      env,
+      ctx
+    );
+    expect(nullOriginResp.status).toBe(302);
+    expect(nullOriginResp.headers.get('Set-Cookie')).toContain('dsd_session=');
   });
 });

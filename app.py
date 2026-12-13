@@ -37,7 +37,7 @@ def report_error(error):
 def add_security_headers(response):
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'DENY')
-    response.headers.setdefault('Referrer-Policy', 'no-referrer')
+    response.headers.setdefault('Referrer-Policy', 'same-origin')
     response.headers.setdefault('X-Robots-Tag', 'noindex, nofollow')
     return response
 
@@ -262,10 +262,10 @@ def resolve():
 def download():
     require_origin_token()
     fetch_site = (request.headers.get('Sec-Fetch-Site') or '').strip().lower()
-    if fetch_site and fetch_site not in {'same-origin', 'none'}:
+    if fetch_site == 'cross-site':
         raise DownloadError('请在下载页面内提交链接。', 403)
-    origin = request.headers.get('Origin')
-    if origin and urlsplit(origin).netloc != request.host:
+    origin = (request.headers.get('Origin') or '').strip()
+    if origin and origin.lower() != 'null' and urlsplit(origin).netloc != request.host:
         raise DownloadError('请在下载页面内提交链接。', 403)
     try:
         item_id = video_id(request.form.get('text', ''))

@@ -62,7 +62,7 @@ function applySecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('Referrer-Policy', 'same-origin');
   headers.set('X-Robots-Tag', 'noindex, nofollow');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
@@ -80,12 +80,12 @@ function applySecurityHeaders(response: Response): Response {
 
 function checkSameOrigin(request: Request): void {
   const fetchSite = (request.headers.get('Sec-Fetch-Site') || '').trim().toLowerCase();
-  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+  if (fetchSite === 'cross-site') {
     throw new AppError('请在下载页面内提交请求。', 403);
   }
 
-  const origin = request.headers.get('Origin');
-  if (!origin) {
+  const origin = (request.headers.get('Origin') || '').trim();
+  if (!origin || origin.toLowerCase() === 'null') {
     return;
   }
   const reqHost = new URL(request.url).host;
