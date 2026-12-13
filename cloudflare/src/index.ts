@@ -3,6 +3,7 @@ import {
   buildClearSessionCookie,
   buildSessionSetCookie,
   createSessionToken,
+  getAppPassword,
   isApiAuthorized,
   isApiTokenEnabled,
   isAuthEnabled,
@@ -117,20 +118,21 @@ function failClosedWebResponse(request: Request, path: string): Response {
 
 async function handleLoginPost(request: Request, env: Env, url: URL): Promise<Response> {
   checkSameOrigin(request);
-  if (!isAuthEnabled(env)) {
+  const expectedPassword = getAppPassword(env);
+  if (!expectedPassword) {
     return Response.redirect(new URL('/', url).toString(), 302);
   }
 
   const form = await request.formData();
-  const password = String(form.get('password') || '');
+  const password = String(form.get('password') || '').trim();
   const nextPath = sanitizeNextPath(String(form.get('next') || '/'));
 
-  const valid = await verifyPassword(password, env.APP_PASSWORD!);
+  const valid = await verifyPassword(password, expectedPassword);
   if (!valid) {
     return htmlResponse(renderLoginPage({ error: '访问口令不正确，请重试。', next: nextPath }), 401);
   }
 
-  const token = await createSessionToken(env.APP_PASSWORD!);
+  const token = await createSessionToken(expectedPassword);
   const isSecure = url.protocol === 'https:';
   return new Response(null, {
     status: 302,

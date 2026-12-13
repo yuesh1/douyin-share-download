@@ -6,12 +6,20 @@ const KEY_DOMAIN_PREFIX = 'douyin-share-download:session:v1:';
 
 const encoder = new TextEncoder();
 
+export function getAppPassword(env: Env): string {
+  return typeof env.APP_PASSWORD === 'string' ? env.APP_PASSWORD.trim() : '';
+}
+
+export function getApiToken(env: Env): string {
+  return typeof env.API_TOKEN === 'string' ? env.API_TOKEN.trim() : '';
+}
+
 export function isAuthEnabled(env: Env): boolean {
-  return typeof env.APP_PASSWORD === 'string' && env.APP_PASSWORD.length > 0;
+  return getAppPassword(env).length > 0;
 }
 
 export function isApiTokenEnabled(env: Env): boolean {
-  return typeof env.API_TOKEN === 'string' && env.API_TOKEN.length > 0;
+  return getApiToken(env).length > 0;
 }
 
 export function isPublicWebAllowed(env: Env): boolean {
@@ -38,14 +46,15 @@ export function extractApiToken(request: Request): string | null {
 }
 
 export async function hasValidApiToken(request: Request, env: Env): Promise<boolean> {
-  if (!isApiTokenEnabled(env)) {
+  const expected = getApiToken(env);
+  if (!expected) {
     return false;
   }
   const provided = extractApiToken(request);
   if (!provided) {
     return false;
   }
-  return verifyPassword(provided, env.API_TOKEN!);
+  return verifyPassword(provided, expected);
 }
 
 export async function isApiAuthorized(request: Request, env: Env, nowMs = Date.now()): Promise<boolean> {
@@ -162,14 +171,15 @@ export async function isAuthenticated(request: Request, env: Env, nowMs = Date.n
   if (await hasValidApiToken(request, env)) {
     return true;
   }
-  if (!isAuthEnabled(env)) {
+  const expectedPassword = getAppPassword(env);
+  if (!expectedPassword) {
     return false;
   }
   const token = getCookieValue(request.headers.get('Cookie'), SESSION_COOKIE_NAME);
   if (!token) {
     return false;
   }
-  return verifySessionToken(token, env.APP_PASSWORD!, nowMs);
+  return verifySessionToken(token, expectedPassword, nowMs);
 }
 
 export function buildSessionSetCookie(token: string, isSecure: boolean): string {

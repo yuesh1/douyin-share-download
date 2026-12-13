@@ -45,12 +45,15 @@ export function getOriginBaseUrl(env: Env): string {
 export function buildOriginHeaders(env: Env, extra: Record<string, string> = {}): Headers {
   const headers = new Headers(extra);
   headers.set('Accept', 'application/json');
-  if (env.ORIGIN_TOKEN) {
-    headers.set('X-Origin-Token', env.ORIGIN_TOKEN);
+  const originToken = (env.ORIGIN_TOKEN || '').trim();
+  if (originToken) {
+    headers.set('X-Origin-Token', originToken);
   }
-  if (env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) {
-    headers.set('CF-Access-Client-Id', env.CF_ACCESS_CLIENT_ID);
-    headers.set('CF-Access-Client-Secret', env.CF_ACCESS_CLIENT_SECRET);
+  const cfClientId = (env.CF_ACCESS_CLIENT_ID || '').trim();
+  const cfClientSecret = (env.CF_ACCESS_CLIENT_SECRET || '').trim();
+  if (cfClientId && cfClientSecret) {
+    headers.set('CF-Access-Client-Id', cfClientId);
+    headers.set('CF-Access-Client-Secret', cfClientSecret);
   }
   return headers;
 }

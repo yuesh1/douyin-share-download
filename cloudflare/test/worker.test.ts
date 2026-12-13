@@ -1265,4 +1265,33 @@ describe('security hardening (fail-closed, headers, robots.txt, CSRF)', () => {
     expect(nullOriginResp.status).toBe(302);
     expect(nullOriginResp.headers.get('Set-Cookie')).toContain('dsd_session=');
   });
+
+  it('trims accidental surrounding whitespace/newlines in API_TOKEN and APP_PASSWORD secrets', async () => {
+    const { env } = createTestEnv({
+      API_TOKEN: 'api-secret-trimmed\n',
+      APP_PASSWORD: '  web-pass-trimmed\r\n',
+    });
+    const { ctx } = createMockCtx();
+
+    const apiOk = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks', {
+        headers: { Authorization: 'Bearer api-secret-trimmed' },
+      }),
+      env,
+      ctx
+    );
+    expect(apiOk.status).toBe(200);
+
+    const loginOk = await handleRequest(
+      new Request('https://dl.example.com/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'password=web-pass-trimmed&next=/',
+      }),
+      env,
+      ctx
+    );
+    expect(loginOk.status).toBe(302);
+    expect(loginOk.headers.get('Set-Cookie')).toContain('dsd_session=');
+  });
 });
