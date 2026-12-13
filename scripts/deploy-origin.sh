@@ -32,7 +32,7 @@ docker compose up -d --build
 
 PORT="3876"
 if [ -f .env ]; then
-  ENV_PORT="$(grep -E '^[[:space:]]*PORT=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]"'\''')"
+  ENV_PORT="$({ grep -E '^[[:space:]]*PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d '[:space:]"'\''')"
   if [[ "$ENV_PORT" =~ ^[0-9]+$ ]]; then
     PORT="$ENV_PORT"
   fi
