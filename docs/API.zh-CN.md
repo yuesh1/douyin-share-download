@@ -139,3 +139,23 @@ curl "https://<你的域名>/api/v1/tasks/<taskId>" \
   }
 }
 ```
+
+## AI Agent 接入（Remote MCP & Skill）
+
+打开部署后的首页，在「**Agent 一键接入（MCP & Skill）**」卡片中可直接**一键复制**安装指令发给任意 AI Agent（Claude Code、Cursor、Codex、Antigravity、Windsurf、Cline、OpenClaw 等）。
+
+### 1. Remote MCP Server（Streamable HTTP）
+
+- **Endpoint**: `POST https://<你的域名>/mcp`
+- **鉴权**: 与 `/api/v1/*` 一致（启用 `API_TOKEN` 时携带 `Authorization: Bearer <API_TOKEN>` 或 `X-API-Key: <API_TOKEN>`）
+- **暴露工具**:
+  - `download_douyin_video`：传入抖音分享文案 / `v.douyin.com` 短链 / 视频 URL / `videoId`，默认同步解析缓存并返回 `downloadUrl`、`filename` 与可直接落盘的 `curl` 命令；传 `async: true` 可改为异步入队。
+  - `get_download_task`：按 `taskId` 查询异步任务状态。
+  - `list_recent_downloads`：列出近期下载记录与缓存状态。
+- **配置获取**: `GET /mcp.json` 返回标准 `mcpServers` JSON 配置。
+
+### 2. Agent Skill（`SKILL.md`）
+
+- **动态实例版**: `GET https://<你的域名>/skill.md`（加 `?download=1` 直接下载，自动带入当前域名与鉴权说明；独立 Python 源站也同样提供 `/skill.md`）。
+- **仓库静态版**: [`skills/douyin-share-download/SKILL.md`](../skills/douyin-share-download/SKILL.md)。
+

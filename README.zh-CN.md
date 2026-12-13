@@ -51,7 +51,7 @@ systemctl --user disable --now douyin-share-download
 
 如需配置 GitHub Actions 自动发布流水线（通过 Self-Hosted Runner 自动更新 Ubuntu Docker Compose 节点，并自动执行 Cloudflare Worker 与 D1 迁移部署），请参阅 [docs/CICD.zh-CN.md](docs/CICD.zh-CN.md)。
 
-如需供其他后端服务异步调用（`POST /api/v1/tasks`、轮询查询、可选 Webhook 回调与 Bearer/API-Key 鉴权），请参阅 [docs/API.zh-CN.md](docs/API.zh-CN.md)。
+如需供其他后端服务异步调用（`POST /api/v1/tasks`、轮询查询、可选 Webhook 回调与 Bearer/API-Key 鉴权），或通过 **Remote MCP（`POST /mcp`）** / **Agent Skill（`GET /skill.md`、[`skills/douyin-share-download/SKILL.md`](skills/douyin-share-download/SKILL.md)）** 一键复制接入任意 AI Agent，请参阅 [docs/API.zh-CN.md](docs/API.zh-CN.md)。
 
 ## 第三方服务与开源致谢
 

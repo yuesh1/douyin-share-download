@@ -874,6 +874,11 @@ describe('async task API (/api/v1/tasks), API_TOKEN auth, and webhooks', () => {
     const html = await resp.text();
 
     expect(html).toContain('异步 API 接入');
+    expect(html).toContain('Agent 一键接入（MCP &amp; Skill）');
+    expect(html).toContain('一键复制给所有 Agent（MCP + Skill）');
+    expect(html).toContain('https://dl.example.com/mcp');
+    expect(html).toContain('https://dl.example.com/skill.md');
+    expect(html).toContain('agent-token-input');
     expect(html).toContain('https://dl.example.com');
     expect(html).toContain('/api/v1/tasks');
     expect(html).toContain('已启用 API_TOKEN');
@@ -881,5 +886,272 @@ describe('async task API (/api/v1/tasks), API_TOKEN auth, and webhooks', () => {
     expect(html).not.toContain('super-secret-api-token');
     expect(html).not.toContain('super-secret-origin-token');
     expect(html).not.toContain('private-origin.example.com');
+  });
+});
+
+describe('Remote MCP Server & Agent Skill endpoints', () => {
+  it('handles CORS preflight, GET 405, DELETE 204, and API_TOKEN auth on /mcp', async () => {
+    const { env } = createTestEnv({ API_TOKEN: 'mcp-secret-token' });
+    const { ctx } = createMockCtx();
+
+    const preflight = await handleRequest(
+      new Request('https://dl.example.com/mcp', { method: 'OPTIONS' }),
+      env,
+      ctx
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const unauth = await handleRequest(
+      new Request('https://dl.example.com/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      }),
+      env,
+      ctx
+    );
+    expect(unauth.status).toBe(401);
+
+    const getResp = await handleRequest(
+      new Request('https://dl.example.com/mcp', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer mcp-secret-token' },
+      }),
+      env,
+      ctx
+    );
+    expect(getResp.status).toBe(405);
+    expect(getResp.headers.get('Allow')).toContain('POST');
+
+    const delResp = await handleRequest(
+      new Request('https://dl.example.com/mcp', {
+        method: 'DELETE',
+        headers: { 'X-API-Key': 'mcp-secret-token' },
+      }),
+      env,
+      ctx
+    );
+    expect(delResp.status).toBe(204);
+  });
+
+  it('supports MCP initialize, notifications/initialized, tools/list, and download_douyin_video (sync + async + history)', async () => {
+    const { env, r2 } = createTestEnv({ API_TOKEN: 'mcp-token' });
+    const { ctx, flush } = createMockCtx();
+    const videoId = '7401234567890123499';
+    const mp4Bytes = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 9, 8, 7, 6]);
+    let originCalls = 0;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://origin.example.com/download') {
+        originCalls += 1;
+        return new Response(mp4Bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': 'video/mp4',
+            'Content-Length': String(mp4Bytes.length),
+            'X-Video-Id': videoId,
+            'X-Video-Title': encodeURIComponent('MCP 测试视频'),
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+
+    const mcpPost = (payload: unknown) =>
+      handleRequest(
+        new Request('https://dl.example.com/mcp', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer mcp-token',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        }),
+        env,
+        ctx,
+        mockFetch
+      );
+
+    // 1. initialize
+    const initResp = await mcpPost({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } },
+    });
+    expect(initResp.status).toBe(200);
+    const initJson = (await initResp.json()) as {
+      result: { protocolVersion: string; serverInfo: { name: string }; capabilities: { tools: unknown } };
+    };
+    expect(initJson.result.protocolVersion).toBe('2025-06-18');
+    expect(initJson.result.serverInfo.name).toBe('douyin-share-download');
+    expect(initJson.result.capabilities.tools).toBeDefined();
+
+    // 2. notifications/initialized -> 202 Accepted
+    const notifResp = await mcpPost({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    expect(notifResp.status).toBe(202);
+
+    // 3. tools/list
+    const listResp = await mcpPost({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    expect(listResp.status).toBe(200);
+    const listJson = (await listResp.json()) as { result: { tools: Array<{ name: string }> } };
+    expect(listJson.result.tools.map((t) => t.name)).toEqual([
+      'download_douyin_video',
+      'get_download_task',
+      'list_recent_downloads',
+    ]);
+
+    // 4. tools/call download_douyin_video (sync) -> fetches origin, caches in R2, returns downloadUrl & curl command
+    const dlResp = await mcpPost({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'download_douyin_video',
+        arguments: { text: `复制打开抖音 https://www.douyin.com/video/${videoId}` },
+      },
+    });
+    expect(dlResp.status).toBe(200);
+    const dlJson = (await dlResp.json()) as {
+      result: {
+        isError?: boolean;
+        content: Array<{ type: string; text: string }>;
+        structuredContent: {
+          videoId: string;
+          title: string;
+          filename: string;
+          cached: boolean;
+          downloadUrl: string;
+          downloadCommand: string;
+        };
+      };
+    };
+    expect(dlJson.result.isError).toBeUndefined();
+    expect(dlJson.result.structuredContent.videoId).toBe(videoId);
+    expect(dlJson.result.structuredContent.title).toBe('MCP 测试视频');
+    expect(dlJson.result.structuredContent.filename).toBe(`MCP 测试视频-${videoId}.mp4`);
+    expect(dlJson.result.structuredContent.cached).toBe(true);
+    expect(dlJson.result.structuredContent.downloadUrl).toBe(`https://dl.example.com/videos/${videoId}`);
+    expect(dlJson.result.structuredContent.downloadCommand).toContain('curl -fL');
+    expect(dlJson.result.structuredContent.downloadCommand).not.toContain('mcp-token');
+    expect(originCalls).toBe(1);
+    expect(r2.objects.has(`videos/${videoId}.mp4`)).toBe(true);
+
+    // 5. tools/call download_douyin_video (async=true) -> hits cache immediately and works with get_download_task
+    const asyncResp = await mcpPost({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'download_douyin_video',
+        arguments: { text: videoId, async: true },
+      },
+    });
+    const asyncJson = (await asyncResp.json()) as {
+      result: { structuredContent: { taskId: string; status: string; downloadUrl: string } };
+    };
+    expect(asyncJson.result.structuredContent.status).toBe('completed');
+    expect(asyncJson.result.structuredContent.downloadUrl).toBe(`https://dl.example.com/videos/${videoId}`);
+    expect(originCalls).toBe(1);
+
+    const taskResp = await mcpPost({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'get_download_task',
+        arguments: { taskId: asyncJson.result.structuredContent.taskId },
+      },
+    });
+    const taskJson = (await taskResp.json()) as {
+      result: { structuredContent: { taskId: string; status: string } };
+    };
+    expect(taskJson.result.structuredContent.taskId).toBe(asyncJson.result.structuredContent.taskId);
+    expect(taskJson.result.structuredContent.status).toBe('completed');
+
+    // 6. tools/call list_recent_downloads
+    const histResp = await mcpPost({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'list_recent_downloads', arguments: { limit: 5 } },
+    });
+    const histJson = (await histResp.json()) as {
+      result: { structuredContent: { count: number; items: Array<{ videoId: string; downloadUrl: string }> } };
+    };
+    expect(histJson.result.structuredContent.count).toBe(1);
+    expect(histJson.result.structuredContent.items[0].videoId).toBe(videoId);
+    expect(histJson.result.structuredContent.items[0].downloadUrl).toBe(
+      `https://dl.example.com/videos/${videoId}`
+    );
+
+    // 7. tools/call with invalid share text returns MCP isError: true
+    const badResp = await mcpPost({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'download_douyin_video', arguments: { text: 'not a douyin link' } },
+    });
+    const badJson = (await badResp.json()) as { result: { isError: boolean } };
+    expect(badJson.result.isError).toBe(true);
+
+    await flush();
+  });
+
+  it('serves /skill.md, /SKILL.md, and /mcp.json with dynamic origin URL and without leaking secrets', async () => {
+    const { env } = createTestEnv({
+      APP_PASSWORD: 'web-password',
+      API_TOKEN: 'secret-api-token-value',
+    });
+    const { ctx } = createMockCtx();
+
+    // Unauthenticated request to /mcp.json returns 401 JSON
+    const unauthMcp = await handleRequest(new Request('https://dl.example.com/mcp.json'), env, ctx);
+    expect(unauthMcp.status).toBe(401);
+
+    // Valid API_TOKEN grants access to /skill.md?download=1 and /mcp.json
+    const skillResp = await handleRequest(
+      new Request('https://dl.example.com/skill.md?download=1', {
+        headers: { Authorization: 'Bearer secret-api-token-value' },
+      }),
+      env,
+      ctx
+    );
+    expect(skillResp.status).toBe(200);
+    expect(skillResp.headers.get('Content-Type')).toContain('text/markdown');
+    expect(skillResp.headers.get('Content-Disposition')).toBe('attachment; filename="SKILL.md"');
+    const skillText = await skillResp.text();
+    expect(skillText).toContain('name: douyin-share-download');
+    expect(skillText).toContain('https://dl.example.com/api/v1/tasks');
+    expect(skillText).toContain('https://dl.example.com/mcp');
+    expect(skillText).toContain('<API_TOKEN>');
+    expect(skillText).not.toContain('secret-api-token-value');
+    expect(skillText).not.toContain('web-password');
+
+    const upperSkillResp = await handleRequest(
+      new Request('https://dl.example.com/SKILL.md', {
+        headers: { 'X-API-Key': 'secret-api-token-value' },
+      }),
+      env,
+      ctx
+    );
+    expect(upperSkillResp.status).toBe(200);
+
+    const mcpJsonResp = await handleRequest(
+      new Request('https://dl.example.com/mcp.json', {
+        headers: { Authorization: 'Bearer secret-api-token-value' },
+      }),
+      env,
+      ctx
+    );
+    expect(mcpJsonResp.status).toBe(200);
+    const mcpConfig = (await mcpJsonResp.json()) as {
+      mcpServers: { 'douyin-share-download': { type: string; url: string; headers?: { Authorization: string } } };
+    };
+    expect(mcpConfig.mcpServers['douyin-share-download'].type).toBe('http');
+    expect(mcpConfig.mcpServers['douyin-share-download'].url).toBe('https://dl.example.com/mcp');
+    expect(mcpConfig.mcpServers['douyin-share-download'].headers?.Authorization).toBe('Bearer <API_TOKEN>');
   });
 });

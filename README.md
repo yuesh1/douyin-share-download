@@ -51,7 +51,7 @@ If you want download history (Cloudflare D1), temporary MP4 caching with 24-hour
 
 For automated GitHub Actions CI/CD (auto-deploying both your Ubuntu Docker Compose origin via Self-Hosted Runner and Cloudflare Worker + D1 migrations), see [docs/CICD.md](docs/CICD.md).
 
-For server-to-server asynchronous API integration (`POST /api/v1/tasks`, polling, optional webhooks, and Bearer/API-Key auth), see [docs/API.md](docs/API.md).
+For server-to-server asynchronous API integration (`POST /api/v1/tasks`, polling, optional webhooks, and Bearer/API-Key auth) as well as **Remote MCP (`POST /mcp`)** and **Agent Skill (`GET /skill.md`, [`skills/douyin-share-download/SKILL.md`](skills/douyin-share-download/SKILL.md))** one-click setup for AI Agents, see [docs/API.md](docs/API.md).
 
 ## Third-Party Services & Open-Source Credits
 

@@ -104,6 +104,20 @@ class OriginAppTests(unittest.TestCase):
                 '%E6%B5%8B%E8%AF%95%E8%A7%86%E9%A2%91%E6%A0%87%E9%A2%98',
             )
 
+    def test_skill_md_endpoint_without_leaking_origin_token(self):
+        os.environ['ORIGIN_TOKEN'] = 'top-secret-origin-token'
+        resp = self.client.get('/skill.md?download=1')
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('text/markdown', resp.content_type)
+        self.assertEqual(resp.headers['Content-Disposition'], 'attachment; filename="SKILL.md"')
+        body = resp.get_data(as_text=True)
+        self.assertIn('name: douyin-share-download', body)
+        self.assertIn('<ORIGIN_TOKEN>', body)
+        self.assertNotIn('top-secret-origin-token', body)
+
+        upper = self.client.get('/SKILL.md')
+        self.assertEqual(upper.status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

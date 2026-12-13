@@ -17,10 +17,17 @@ label { display: block; font-size: 18px; font-weight: 650 }
 .hint { color: #4c6158; margin: 4px 0 18px }
 textarea { display: block; width: 100%; min-height: 154px; padding: 14px 16px; border: 1px solid #aebcb0; border-radius: 10px; background: #fafbf8; font: inherit; color: inherit; resize: vertical }
 textarea::placeholder { color: #607469 }
-button { display: block; margin: 20px 0 0; border: 0; border-radius: 10px; background: #174e3b; color: white; font: inherit; font-weight: 650; padding: 12px 24px; cursor: pointer }
+button { display: inline-flex; align-items: center; justify-content: center; margin: 20px 0 0; border: 0; border-radius: 10px; background: #174e3b; color: white; font: inherit; font-weight: 650; padding: 12px 24px; cursor: pointer; text-decoration: none }
 button:hover { background: #0d3b2c }
+.card { background: #fff; border: 1px solid #d5dcd2; border-radius: 20px; padding: clamp(20px,5vw,32px); box-shadow: 0 8px 25px #203a2510; margin-top: 20px }
+h2 { font-size: 20px; margin: 0 0 6px; letter-spacing: -.02em }
+.sub { color: #4c6158; font-size: 14px; margin: 0 0 14px }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px }
+.btn-row button, .btn-row a { margin: 0; font-size: 14px; padding: 9px 15px; border-radius: 10px; font-weight: 600; text-decoration: none }
+.btn-secondary { background: #edf1ec; color: #1d3b32 }
+.btn-secondary:hover { background: #dfe7de }
 :focus-visible { outline: 3px solid #50825d; outline-offset: 3px }
-@media(max-width: 540px) { button { width: 100% } }
+@media(max-width: 540px) { form button { width: 100% } .btn-row > * { flex: 1 1 auto; text-align: center } }
 </style>
 </head>
 <body>
@@ -32,6 +39,52 @@ button:hover { background: #0d3b2c }
 <textarea id="share" name="text" aria-describedby="hint" placeholder="https://v.douyin.com/…" maxlength="6000" required spellcheck="false"></textarea>
 <button type="submit">下载 MP4</button>
 </form>
+<section class="card" aria-labelledby="agent-heading">
+<h2 id="agent-heading">Agent 一键接入（Skill）</h2>
+<p class="sub">一键复制发给任意 AI Agent，安装完成后直接发抖音分享链接即可自动下载 MP4。</p>
+<div class="btn-row">
+<button type="button" id="copy-skill-prompt">一键复制给所有 Agent</button>
+<button type="button" id="copy-skill-raw" class="btn-secondary">复制 SKILL.md</button>
+<a href="skill.md?download=1" class="btn-secondary">下载 SKILL.md</a>
+</div>
+</section>
 </main>
+<script>
+(() => {
+  async function writeText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+  async function handleCopy(btn, wrapPrompt) {
+    const idle = btn.textContent;
+    try {
+      const resp = await fetch('skill.md', { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const md = (await resp.text()).trimEnd();
+      const text = wrapPrompt
+        ? '请帮我安装下面这个抖音视频下载 Skill（douyin-share-download），保存到你当前 Agent 的标准 skills 目录（如 ~/.claude/skills/douyin-share-download/SKILL.md、~/.agents/skills/douyin-share-download/SKILL.md、.cursor/skills/douyin-share-download/SKILL.md 等）。装完后，只要我发抖音分享链接给你，就自动帮我下载 MP4 视频：\n\n````markdown\n' + md + '\n````'
+        : md;
+      await writeText(text);
+      btn.textContent = '已复制 ✓';
+    } catch {
+      btn.textContent = '复制失败';
+    }
+    setTimeout(() => { btn.textContent = idle; }, 1600);
+  }
+  document.getElementById('copy-skill-prompt').addEventListener('click', (e) => handleCopy(e.currentTarget, true));
+  document.getElementById('copy-skill-raw').addEventListener('click', (e) => handleCopy(e.currentTarget, false));
+})();
+</script>
 </body>
 </html>

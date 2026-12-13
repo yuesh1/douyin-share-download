@@ -251,38 +251,20 @@ export async function runDownloadTask(
   }
 }
 
-export async function handleCreateTask(
-  request: Request,
+export async function createTaskFromInput(
+  input: {
+    text: string;
+    webhookUrl?: unknown;
+    webhookSecret?: unknown;
+    forceRefresh?: boolean;
+  },
   env: Env,
   ctx: ExecutionContext,
   baseUrl: string,
   fetcher: typeof fetch = fetch
 ): Promise<{ status: number; body: TaskResponse }> {
-  const contentType = request.headers.get('Content-Type') || '';
-  let text = '';
-  let webhookUrlRaw: unknown = null;
-  let webhookSecretRaw: unknown = null;
-  let forceRefresh = false;
-
-  if (contentType.includes('application/json')) {
-    const payload = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      throw new AppError('请提供合法的 JSON 请求体。', 400);
-    }
-    text = typeof payload.text === 'string' ? payload.text : '';
-    webhookUrlRaw = payload.webhookUrl;
-    webhookSecretRaw = payload.webhookSecret;
-    forceRefresh = payload.forceRefresh === true;
-  } else {
-    const form = await request.formData().catch(() => null);
-    if (!form) {
-      throw new AppError('请提供 JSON 或表单请求体。', 400);
-    }
-    text = String(form.get('text') || '');
-    webhookUrlRaw = form.get('webhookUrl');
-    webhookSecretRaw = form.get('webhookSecret');
-    forceRefresh = String(form.get('forceRefresh') || '').toLowerCase() === 'true';
-  }
+  const text = input.text;
+  const forceRefresh = input.forceRefresh === true;
 
   if (!text.trim()) {
     throw new AppError('请提供抖音视频分享文案、短链接、视频地址或视频 ID（text）。', 400);
@@ -296,13 +278,13 @@ export async function handleCreateTask(
     throw new AppError('请提供抖音视频分享文案、短链接、视频地址或视频 ID（text）。', 400);
   }
 
-  const webhookUrl = validateWebhookUrl(webhookUrlRaw);
+  const webhookUrl = validateWebhookUrl(input.webhookUrl);
   let webhookSecret: string | null = null;
-  if (webhookSecretRaw !== undefined && webhookSecretRaw !== null && webhookSecretRaw !== '') {
-    if (typeof webhookSecretRaw !== 'string' || webhookSecretRaw.length > 256) {
+  if (input.webhookSecret !== undefined && input.webhookSecret !== null && input.webhookSecret !== '') {
+    if (typeof input.webhookSecret !== 'string' || input.webhookSecret.length > 256) {
       throw new AppError('webhookSecret 必须是长度不超过 256 的字符串。', 400);
     }
-    webhookSecret = webhookSecretRaw;
+    webhookSecret = input.webhookSecret;
   }
 
   const taskId = crypto.randomUUID();
@@ -363,6 +345,53 @@ export async function handleCreateTask(
   );
 
   return { status: 202, body: rowToTaskResponse(row, baseUrl) };
+}
+
+export async function handleCreateTask(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  baseUrl: string,
+  fetcher: typeof fetch = fetch
+): Promise<{ status: number; body: TaskResponse }> {
+  const contentType = request.headers.get('Content-Type') || '';
+  let text = '';
+  let webhookUrlRaw: unknown = null;
+  let webhookSecretRaw: unknown = null;
+  let forceRefresh = false;
+
+  if (contentType.includes('application/json')) {
+    const payload = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new AppError('请提供合法的 JSON 请求体。', 400);
+    }
+    text = typeof payload.text === 'string' ? payload.text : '';
+    webhookUrlRaw = payload.webhookUrl;
+    webhookSecretRaw = payload.webhookSecret;
+    forceRefresh = payload.forceRefresh === true;
+  } else {
+    const form = await request.formData().catch(() => null);
+    if (!form) {
+      throw new AppError('请提供 JSON 或表单请求体。', 400);
+    }
+    text = String(form.get('text') || '');
+    webhookUrlRaw = form.get('webhookUrl');
+    webhookSecretRaw = form.get('webhookSecret');
+    forceRefresh = String(form.get('forceRefresh') || '').toLowerCase() === 'true';
+  }
+
+  return createTaskFromInput(
+    {
+      text,
+      webhookUrl: webhookUrlRaw,
+      webhookSecret: webhookSecretRaw,
+      forceRefresh,
+    },
+    env,
+    ctx,
+    baseUrl,
+    fetcher
+  );
 }
 
 export async function handleGetTask(

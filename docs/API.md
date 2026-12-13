@@ -77,3 +77,23 @@ When a task finishes (`completed` or `failed`), the Worker sends a `POST` reques
   - `X-Douyin-Task-Id`: `<taskId>`
   - `X-Webhook-Signature`: `sha256=<HMAC-SHA256(body, webhookSecret)>` (only when `webhookSecret` was supplied)
 - Body: `{"event": "task.completed" | "task.failed", "task": { ...TaskResponse }}`
+
+## AI Agent Integration (Remote MCP & Skill)
+
+Open the deployed home page and use the **Agent One-Click Setup (MCP & Skill)** card to copy a ready-to-paste installation prompt for any AI Agent (Claude Code, Cursor, Codex, Antigravity, Windsurf, Cline, OpenClaw, etc.).
+
+### 1. Remote MCP Server (Streamable HTTP)
+
+- **Endpoint**: `POST https://<your-domain>/mcp`
+- **Authentication**: Same as `/api/v1/*` (`Authorization: Bearer <API_TOKEN>` or `X-API-Key: <API_TOKEN>` when `API_TOKEN` is set)
+- **Tools**:
+  - `download_douyin_video`: Accepts raw Douyin share text, `v.douyin.com` short link, video URL, or `videoId`. Resolves & caches the MP4 and returns `downloadUrl`, `filename`, and a ready-to-run `curl` command (`async: true` queues a background task instead).
+  - `get_download_task`: Polls an async task by `taskId`.
+  - `list_recent_downloads`: Lists recent download history and cache status.
+- **Config JSON**: `GET /mcp.json` returns a standard `mcpServers` JSON snippet.
+
+### 2. Agent Skill (`SKILL.md`)
+
+- **Dynamic per-instance skill**: `GET https://<your-domain>/skill.md` (add `?download=1` to download as a file; also available on the standalone Python origin).
+- **Repository skill**: [`skills/douyin-share-download/SKILL.md`](../skills/douyin-share-download/SKILL.md).
+

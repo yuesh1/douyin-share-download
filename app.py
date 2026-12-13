@@ -38,6 +38,83 @@ def home():
     return send_file(INDEX)
 
 
+@app.get('/skill.md')
+@app.get('/SKILL.md')
+def skill_md():
+    base_url = request.url_root.rstrip('/')
+    token_enabled = bool(os.environ.get('ORIGIN_TOKEN', ''))
+    auth_note = (
+        'This origin requires `X-Origin-Token: <ORIGIN_TOKEN>` (read from `$DOUYIN_ORIGIN_TOKEN` if set).'
+        if token_enabled
+        else 'This origin does not require an authentication header.'
+    )
+    auth_block = (
+        'AUTH_TOKEN="${DOUYIN_ORIGIN_TOKEN:-<ORIGIN_TOKEN>}"\nAUTH_ARGS=(-H "X-Origin-Token: ${AUTH_TOKEN}")'
+        if token_enabled
+        else 'AUTH_ARGS=()'
+    )
+    content = f"""---
+name: douyin-share-download
+description: Download Douyin (抖音) videos as MP4 files whenever the user sends a Douyin share text, v.douyin.com short link, or douyin.com/video URL.
+---
+
+# Douyin Video Downloader Skill (Standalone Origin)
+
+Use this skill whenever the user sends a Douyin share message, short link (`https://v.douyin.com/...`), or video URL (`https://www.douyin.com/video/...`) and wants to download the MP4 video.
+
+## Service Configuration
+
+- **Origin URL**: `{base_url}`
+- **Download Endpoint**: `POST {base_url}/download`
+- **Authentication**: {auth_note}
+
+## Download Command
+
+```bash
+set -euo pipefail
+
+BASE_URL="{base_url}"
+DOUYIN_TEXT='<paste user share text or link here>'
+OUT_DIR="${{OUT_DIR:-.}}"
+{auth_block}
+
+mkdir -p "$OUT_DIR"
+HEADERS_FILE=$(mktemp)
+TMP_MP4=$(mktemp "${{OUT_DIR%/}}/.douyin-XXXXXX.mp4")
+trap 'rm -f "$HEADERS_FILE" "$TMP_MP4"' EXIT
+
+curl -fsSL -X POST "${{BASE_URL}}/download" \\
+  ${{AUTH_ARGS[@]+"${{AUTH_ARGS[@]}}"}} \\
+  --data-urlencode "text=${{DOUYIN_TEXT}}" \\
+  -D "$HEADERS_FILE" \\
+  -o "$TMP_MP4"
+
+FILENAME=$(python3 -c '
+import re, sys
+from urllib.parse import unquote
+headers = {{}}
+with open(sys.argv[1], "r", encoding="utf-8", errors="ignore") as f:
+    for line in f:
+        if ":" in line:
+            k, v = line.split(":", 1)
+            headers[k.strip().lower()] = v.strip()
+vid = headers.get("x-video-id", "video")
+title = unquote(headers.get("x-video-title", "douyin"))
+title = re.sub(r"[\\x00-\\x1f\\x7f/\\\\:*?\\"<>|]", "", title).strip()[:60] or "douyin"
+print(f"{{title}}-{{vid}}.mp4")
+' "$HEADERS_FILE")
+
+OUT_PATH="${{OUT_DIR%/}}/${{FILENAME}}"
+mv "$TMP_MP4" "$OUT_PATH"
+echo "Saved: $OUT_PATH"
+```
+"""
+    headers = {'Cache-Control': 'private, no-store'}
+    if request.args.get('download') == '1':
+        headers['Content-Disposition'] = 'attachment; filename="SKILL.md"'
+    return Response(content, mimetype='text/markdown; charset=utf-8', headers=headers)
+
+
 def video_id(text):
     for candidate in URL.findall(text):
         try:

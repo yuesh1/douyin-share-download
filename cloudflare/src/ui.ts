@@ -1,3 +1,14 @@
+import {
+  buildMcpCliCommands,
+  buildMcpConfigJson,
+  buildMcpEndpointUrl,
+  buildMcpInstallPrompt,
+  buildSkillEndpointUrl,
+  buildSkillInstallPrompt,
+  buildSkillMarkdown,
+  buildUniversalInstallPrompt,
+} from './agent';
+
 export function escapeHtml(input: string): string {
   return input
     .replace(/&/g, '&amp;')
@@ -20,7 +31,7 @@ h2 { font-size: 20px; margin: 0; letter-spacing: -.02em }
 .card + .card { margin-top: 20px }
 label { display: block; font-size: 17px; font-weight: 650 }
 .hint { color: #4c6158; margin: 4px 0 16px; font-size: 14px }
-textarea, input[type="password"] { display: block; width: 100%; padding: 13px 15px; border: 1px solid #aebcb0; border-radius: 10px; background: #fafbf8; font: inherit; color: inherit }
+textarea, input[type="password"], input[type="text"] { display: block; width: 100%; padding: 13px 15px; border: 1px solid #aebcb0; border-radius: 10px; background: #fafbf8; font: inherit; color: inherit }
 textarea { min-height: 132px; resize: vertical }
 textarea::placeholder, input::placeholder { color: #607469 }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px }
@@ -45,6 +56,7 @@ button:hover, .btn:hover { background: #0d3b2c }
 .item-actions { display: flex; flex-wrap: wrap; gap: 8px }
 .empty { color: #5b6e64; font-size: 14px; margin: 8px 0 0 }
 .error-banner { margin: 0 0 16px; padding: 11px 14px; border-radius: 10px; background: #fdf0ef; border: 1px solid #f0c2be; color: #8c2620; font-size: 14px }
+.warn-banner { margin: 0 0 14px; padding: 10px 13px; border-radius: 10px; background: #fdf6e3; border: 1px solid #ebd7a5; color: #6e4607; font-size: 13px }
 .api-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px }
 .stat-box { border: 1px solid #e1e6df; border-radius: 12px; padding: 11px 13px; background: #fafbf8 }
 .stat-label { font-size: 12px; color: #5b6e64; margin: 0 0 4px }
@@ -56,17 +68,22 @@ button:hover, .btn:hover { background: #0d3b2c }
 .method-get { background: #e3ece5; color: #173d33 }
 .ep-path { font: 600 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #162d28 }
 .ep-desc { color: #4c6158; font-size: 13px }
+.quick-copy-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px }
+.token-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid #e1e6df; border-radius: 12px; background: #fafbf8 }
+.token-bar input { flex: 1 1 220px; padding: 8px 11px; font-size: 13px; background: #fff }
 .code-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px }
 .tab-group { display: flex; flex-wrap: wrap; gap: 6px }
 .tab-btn { background: #edf1ec; color: #1d3b32; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px }
 .tab-btn:hover { background: #dfe7de }
 .tab-btn.active { background: #174e3b; color: #fff }
 .code-block { margin: 0; padding: 14px 16px; border-radius: 12px; background: #132822; color: #e8f1eb; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre }
+.code-block-scroll { max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word }
 .badge-warn { background: #fdf3dc; color: #7c4a03 }
 @media(max-width: 540px) {
   .primary-submit { width: 100% }
   .item-actions { width: 100% }
   .item-actions > * { flex: 1 1 auto }
+  .quick-copy-row > * { flex: 1 1 auto }
 }
 `;
 
@@ -81,7 +98,36 @@ export function renderHomePage(options: {
   const logoutHtml = options.authEnabled
     ? `<form action="/logout" method="post" style="margin:0"><button type="submit" class="btn-secondary">退出登录</button></form>`
     : '';
-  const safeBaseUrl = escapeHtml(options.baseUrl.replace(/\/+$/, ''));
+  const cleanBaseUrl = options.baseUrl.replace(/\/+$/, '');
+  const safeBaseUrl = escapeHtml(cleanBaseUrl);
+  const safeMcpUrl = escapeHtml(buildMcpEndpointUrl(cleanBaseUrl));
+  const safeSkillUrl = escapeHtml(buildSkillEndpointUrl(cleanBaseUrl));
+
+  const agentOpts = {
+    baseUrl: cleanBaseUrl,
+    apiTokenEnabled: options.apiTokenEnabled,
+    cacheTtlHours: options.cacheTtlHours,
+  };
+  const universalPrompt = escapeHtml(buildUniversalInstallPrompt(agentOpts));
+  const skillInstallPrompt = escapeHtml(buildSkillInstallPrompt(agentOpts));
+  const skillMarkdown = escapeHtml(buildSkillMarkdown(agentOpts));
+  const mcpInstallPrompt = escapeHtml(buildMcpInstallPrompt(agentOpts));
+  const mcpConfigJson = escapeHtml(buildMcpConfigJson(agentOpts));
+  const mcpCliCommands = escapeHtml(buildMcpCliCommands(agentOpts));
+
+  const agentAuthWarnHtml =
+    options.authEnabled && !options.apiTokenEnabled
+      ? `<p class="warn-banner">提示：当前已开启网页访问口令（<code>APP_PASSWORD</code>），但未配置 <code>API_TOKEN</code>。如需外部 Agent 访问 <code>/mcp</code> 或 <code>/api/v1/tasks</code>，请先执行 <code>wrangler secret put API_TOKEN</code>。</p>`
+      : '';
+
+  const agentTokenBarHtml = options.apiTokenEnabled
+    ? `<div class="token-bar">
+    <input id="agent-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="可选：填入 API_TOKEN，自动填充到下方复制内容（仅浏览器本地生效，不会上传）" aria-label="可选填入 API_TOKEN">
+    <button type="button" id="agent-token-toggle" class="btn-secondary btn-small">显示</button>
+    <button type="button" id="agent-token-clear" class="btn-secondary btn-small">清空</button>
+  </div>`
+    : '';
+
   const apiAuthBadge = options.apiTokenEnabled
     ? `<span class="badge badge-cached">已启用 API_TOKEN</span>`
     : `<span class="badge badge-warn">未配置 API_TOKEN</span>`;
@@ -170,7 +216,57 @@ X-Webhook-Signature: sha256=&lt;HMAC-SHA256-hex&gt;
   <ul id="history-list" class="list"></ul>
 </section>
 
-<section class="card" aria-labelledby="api-heading">
+<section class="card tabbed-section" id="agent-card" aria-labelledby="agent-heading">
+  <div class="section-head">
+    <div>
+      <h2 id="agent-heading">Agent 一键接入（MCP &amp; Skill）</h2>
+      <p class="sub">一键复制发给任意 AI Agent（Claude Code / Cursor / Codex / Antigravity / Windsurf / Cline / OpenClaw 等），让它自动安装；装好后直接发抖音分享链接即可下载视频。</p>
+    </div>
+  </div>
+
+  ${agentAuthWarnHtml}
+
+  <div class="api-status-grid">
+    <div class="stat-box">
+      <p class="stat-label">Remote MCP（Streamable HTTP）</p>
+      <p class="stat-val"><code>${safeMcpUrl}</code></p>
+    </div>
+    <div class="stat-box">
+      <p class="stat-label">Agent Skill 文件</p>
+      <p class="stat-val"><code>${safeSkillUrl}</code></p>
+    </div>
+  </div>
+
+  ${agentTokenBarHtml}
+
+  <div class="quick-copy-row">
+    <button type="button" class="btn btn-small quick-copy-btn" data-copy-panel="universal">一键复制给所有 Agent（MCP + Skill）</button>
+    <button type="button" class="btn-secondary btn-small quick-copy-btn" data-copy-panel="skill-prompt">复制 Skill 安装指令</button>
+    <button type="button" class="btn-secondary btn-small quick-copy-btn" data-copy-panel="mcp-prompt">复制 MCP 安装指令</button>
+    <button type="button" class="btn-secondary btn-small quick-copy-btn" data-copy-panel="mcp-json">复制 MCP JSON</button>
+    <a class="btn btn-secondary btn-small" href="/skill.md?download=1">下载 SKILL.md</a>
+  </div>
+
+  <div class="code-tabs">
+    <div class="tab-group" role="tablist" aria-label="Agent 接入配置预览">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="universal">全能安装指令</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="skill-prompt">Skill 指令</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="skill-md">SKILL.md</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="mcp-prompt">MCP 指令</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="mcp-json">MCP JSON</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="mcp-cli">CLI 命令</button>
+    </div>
+    <button type="button" class="btn-secondary btn-small section-copy-btn" data-idle-label="复制当前内容">复制当前内容</button>
+  </div>
+  <pre class="code-block code-block-scroll agent-panel" data-panel="universal"><code>${universalPrompt}</code></pre>
+  <pre class="code-block code-block-scroll agent-panel" data-panel="skill-prompt" hidden><code>${skillInstallPrompt}</code></pre>
+  <pre class="code-block code-block-scroll agent-panel" data-panel="skill-md" hidden><code>${skillMarkdown}</code></pre>
+  <pre class="code-block code-block-scroll agent-panel" data-panel="mcp-prompt" hidden><code>${mcpInstallPrompt}</code></pre>
+  <pre class="code-block code-block-scroll agent-panel" data-panel="mcp-json" hidden><code>${mcpConfigJson}</code></pre>
+  <pre class="code-block code-block-scroll agent-panel" data-panel="mcp-cli" hidden><code>${mcpCliCommands}</code></pre>
+</section>
+
+<section class="card tabbed-section" aria-labelledby="api-heading">
   <div class="section-head">
     <div>
       <h2 id="api-heading">异步 API 接入</h2>
@@ -216,6 +312,16 @@ X-Webhook-Signature: sha256=&lt;HMAC-SHA256-hex&gt;
       <span class="ep-desc">下载 MP4 文件（R2 缓存命中零出口流量，支持 HTTP <code>Range</code> 分片）</span>
     </li>
     <li class="ep-item">
+      <span class="method method-post">POST</span>
+      <code class="ep-path">/mcp</code>
+      <span class="ep-desc">远程 MCP Server（Streamable HTTP JSON-RPC 2.0，提供 <code>download_douyin_video</code> 等工具）</span>
+    </li>
+    <li class="ep-item">
+      <span class="method method-get">GET</span>
+      <code class="ep-path">/skill.md</code>
+      <span class="ep-desc">动态生成当前实例的 Agent <code>SKILL.md</code>（加 <code>?download=1</code> 直接下载）</span>
+    </li>
+    <li class="ep-item">
       <span class="method method-get">GET</span>
       <code class="ep-path">/healthz</code>
       <span class="ep-desc">健康检查（返回 <code>{"ok":true}</code>）</span>
@@ -228,7 +334,7 @@ X-Webhook-Signature: sha256=&lt;HMAC-SHA256-hex&gt;
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="poll">轮询与下载</button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="webhook">Webhook 回调</button>
     </div>
-    <button type="button" id="copy-code-btn" class="btn-secondary btn-small">复制示例</button>
+    <button type="button" id="copy-code-btn" class="btn-secondary btn-small section-copy-btn" data-idle-label="复制示例">复制示例</button>
   </div>
   <pre class="code-block" data-panel="create"><code>${createSnippet}</code></pre>
   <pre class="code-block" data-panel="poll" hidden><code>${pollSnippet}</code></pre>
@@ -378,43 +484,123 @@ X-Webhook-Signature: sha256=&lt;HMAC-SHA256-hex&gt;
     setTimeout(loadHistory, 8000);
   });
 
-  const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
-  const codePanels = Array.from(document.querySelectorAll('.code-block'));
-  const copyCodeBtn = document.getElementById('copy-code-btn');
   const copyBaseBtn = document.getElementById('copy-base-btn');
+  const tokenInput = document.getElementById('agent-token-input');
+  const tokenToggleBtn = document.getElementById('agent-token-toggle');
+  const tokenClearBtn = document.getElementById('agent-token-clear');
+  const allCodeNodes = Array.from(document.querySelectorAll('.code-block > code'));
 
-  async function copyText(text, btn, idleLabel) {
-    try {
-      await navigator.clipboard.writeText(text);
-      btn.textContent = '已复制';
-      setTimeout(() => { btn.textContent = idleLabel; }, 1600);
-    } catch {
-      btn.textContent = '复制失败';
-      setTimeout(() => { btn.textContent = idleLabel; }, 1600);
+  for (const codeEl of allCodeNodes) {
+    codeEl.dataset.rawTemplate = codeEl.textContent || '';
+  }
+
+  function applyLocalToken() {
+    const rawToken = tokenInput ? tokenInput.value.trim() : '';
+    const replacement = rawToken || '<API_TOKEN>';
+    for (const codeEl of allCodeNodes) {
+      const tpl = codeEl.dataset.rawTemplate || '';
+      if (tpl.includes('<API_TOKEN>')) {
+        codeEl.textContent = tpl.split('<API_TOKEN>').join(replacement);
+      }
     }
   }
 
-  for (const btn of tabBtns) {
-    btn.addEventListener('click', () => {
-      const target = btn.getAttribute('data-tab');
-      for (const b of tabBtns) {
-        const active = b === btn;
-        b.classList.toggle('active', active);
-        b.setAttribute('aria-selected', active ? 'true' : 'false');
-      }
-      for (const panel of codePanels) {
-        panel.hidden = panel.getAttribute('data-panel') !== target;
-      }
+  if (tokenInput) {
+    tokenInput.addEventListener('input', applyLocalToken);
+  }
+  if (tokenToggleBtn && tokenInput) {
+    tokenToggleBtn.addEventListener('click', () => {
+      const show = tokenInput.type === 'password';
+      tokenInput.type = show ? 'text' : 'password';
+      tokenToggleBtn.textContent = show ? '隐藏' : '显示';
+    });
+  }
+  if (tokenClearBtn && tokenInput) {
+    tokenClearBtn.addEventListener('click', () => {
+      tokenInput.value = '';
+      applyLocalToken();
     });
   }
 
-  if (copyCodeBtn) {
-    copyCodeBtn.addEventListener('click', () => {
-      const activePanel = codePanels.find((p) => !p.hidden);
-      if (activePanel) {
-        copyText(activePanel.textContent || '', copyCodeBtn, '复制示例');
-      }
-    });
+  async function writeClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (!ok) {
+      throw new Error('copy failed');
+    }
+  }
+
+  async function copyText(text, btn, idleLabel) {
+    const original = idleLabel || btn.dataset.idleLabel || btn.textContent || '复制';
+    btn.dataset.idleLabel = original;
+    try {
+      await writeClipboard(text);
+      btn.textContent = '已复制 ✓';
+      setTimeout(() => { btn.textContent = original; }, 1600);
+    } catch {
+      btn.textContent = '复制失败';
+      setTimeout(() => { btn.textContent = original; }, 1600);
+    }
+  }
+
+  function activateTab(section, target) {
+    const btns = Array.from(section.querySelectorAll('.tab-btn'));
+    const panels = Array.from(section.querySelectorAll('.code-block'));
+    for (const b of btns) {
+      const active = b.getAttribute('data-tab') === target;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    for (const panel of panels) {
+      panel.hidden = panel.getAttribute('data-panel') !== target;
+    }
+  }
+
+  for (const section of Array.from(document.querySelectorAll('.tabbed-section'))) {
+    const btns = Array.from(section.querySelectorAll('.tab-btn'));
+    const panels = Array.from(section.querySelectorAll('.code-block'));
+    const copyBtn = section.querySelector('.section-copy-btn');
+
+    for (const btn of btns) {
+      btn.addEventListener('click', () => {
+        activateTab(section, btn.getAttribute('data-tab'));
+      });
+    }
+
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        const activePanel = panels.find((p) => !p.hidden);
+        if (activePanel) {
+          copyText(activePanel.textContent || '', copyBtn, copyBtn.getAttribute('data-idle-label') || '复制');
+        }
+      });
+    }
+  }
+
+  const agentCard = document.getElementById('agent-card');
+  if (agentCard) {
+    for (const quickBtn of Array.from(agentCard.querySelectorAll('.quick-copy-btn'))) {
+      quickBtn.addEventListener('click', () => {
+        const target = quickBtn.getAttribute('data-copy-panel');
+        if (!target) return;
+        activateTab(agentCard, target);
+        const panel = agentCard.querySelector('.code-block[data-panel="' + target + '"]');
+        if (panel) {
+          copyText(panel.textContent || '', quickBtn);
+        }
+      });
+    }
   }
 
   if (copyBaseBtn) {

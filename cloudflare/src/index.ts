@@ -1,3 +1,4 @@
+import { buildMcpConfigObject, buildSkillMarkdown } from './agent';
 import {
   buildClearSessionCookie,
   buildSessionSetCookie,
@@ -22,6 +23,7 @@ import {
   rowToHistoryItem,
 } from './db';
 import { isValidVideoId, resolveVideoId } from './douyin';
+import { handleMcpRequest } from './mcp';
 import { handleCreateTask, handleGetTask, handleListTasks } from './tasks';
 import { AppError, getCacheTtlHours, getMaxCacheBytes, type Env } from './types';
 import { renderErrorPage, renderHomePage, renderLoginPage } from './ui';
@@ -173,6 +175,10 @@ export async function handleRequest(
       return jsonResponse({ ok: true });
     }
 
+    if (path === '/mcp') {
+      return await handleMcpRequest(request, env, ctx, url.origin, fetcher);
+    }
+
     if (path === '/api/v1/tasks' || path.startsWith('/api/v1/tasks/')) {
       if (!(await isApiAuthorized(request, env))) {
         return jsonResponse(
@@ -232,11 +238,36 @@ export async function handleRequest(
     }
 
     if (!(await isAuthenticated(request, env))) {
-      if (wantsJson(request) || path.startsWith('/api/')) {
+      if (wantsJson(request) || path.startsWith('/api/') || path === '/mcp.json') {
         return jsonResponse({ error: '请先输入访问口令登录。' }, 401);
       }
       const nextParam = encodeURIComponent(sanitizeNextPath(path + url.search));
       return Response.redirect(new URL(`/login?next=${nextParam}`, url).toString(), 302);
+    }
+
+    if (request.method === 'GET' && (path === '/skill.md' || path === '/SKILL.md')) {
+      const markdown = buildSkillMarkdown({
+        baseUrl: url.origin,
+        apiTokenEnabled: isApiTokenEnabled(env),
+        cacheTtlHours: getCacheTtlHours(env),
+      });
+      const headers = new Headers({
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+      });
+      if (url.searchParams.get('download') === '1') {
+        headers.set('Content-Disposition', 'attachment; filename="SKILL.md"');
+      }
+      return new Response(markdown, { status: 200, headers });
+    }
+
+    if (request.method === 'GET' && path === '/mcp.json') {
+      return jsonResponse(
+        buildMcpConfigObject({
+          baseUrl: url.origin,
+          apiTokenEnabled: isApiTokenEnabled(env),
+        })
+      );
     }
 
     if (request.method === 'GET' && path === '/') {
