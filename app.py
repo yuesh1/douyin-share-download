@@ -33,14 +33,35 @@ def report_error(error):
     return render_template_string(ERROR_PAGE, message=str(error)), error.status
 
 
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'no-referrer')
+    response.headers.setdefault('X-Robots-Tag', 'noindex, nofollow')
+    return response
+
+
+@app.get('/healthz')
+def healthz():
+    return jsonify(ok=True)
+
+
+@app.get('/robots.txt')
+def robots_txt():
+    return Response('User-agent: *\nDisallow: /\n', mimetype='text/plain; charset=utf-8')
+
+
 @app.get('/')
 def home():
+    require_origin_token()
     return send_file(INDEX)
 
 
 @app.get('/skill.md')
 @app.get('/SKILL.md')
 def skill_md():
+    require_origin_token()
     base_url = request.url_root.rstrip('/')
     token_enabled = bool(os.environ.get('ORIGIN_TOKEN', ''))
     auth_note = (
@@ -240,6 +261,9 @@ def resolve():
 @app.post('/download')
 def download():
     require_origin_token()
+    fetch_site = (request.headers.get('Sec-Fetch-Site') or '').strip().lower()
+    if fetch_site and fetch_site not in {'same-origin', 'none'}:
+        raise DownloadError('请在下载页面内提交链接。', 403)
     origin = request.headers.get('Origin')
     if origin and urlsplit(origin).netloc != request.host:
         raise DownloadError('请在下载页面内提交链接。', 403)

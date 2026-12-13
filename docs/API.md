@@ -11,7 +11,7 @@ When the `API_TOKEN` Worker secret is configured, all `/api/v1/*` endpoints requ
 - `Authorization: Bearer <API_TOKEN>`
 - `X-API-Key: <API_TOKEN>`
 
-If web passcode protection (`APP_PASSWORD`) is also enabled, a valid `API_TOKEN` grants access to `GET /videos/:videoId` as well.
+If web passcode protection (`APP_PASSWORD`) is also enabled, a valid `API_TOKEN` grants access to `GET /videos/:videoId` as well. If `API_TOKEN` is set without `APP_PASSWORD`, web routes fail closed (HTTP 401 for anonymous requests) unless `ALLOW_PUBLIC_WEB=true` is explicitly configured.
 
 ## Endpoints
 

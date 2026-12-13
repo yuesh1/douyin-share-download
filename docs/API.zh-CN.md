@@ -11,7 +11,7 @@ Cloudflare Worker 提供面向服务端集成的异步任务 API（`/api/v1/task
 - `Authorization: Bearer <API_TOKEN>`
 - `X-API-Key: <API_TOKEN>`
 
-如果同时启用了网页端 `APP_PASSWORD`，携带有效 `API_TOKEN` 也可直接访问 `GET /videos/:videoId` 下载 MP4。
+如果同时启用了网页端 `APP_PASSWORD`，携带有效 `API_TOKEN` 也可直接访问 `GET /videos/:videoId` 下载 MP4。若配置了 `API_TOKEN` 但未配置 `APP_PASSWORD`，网页端默认进入 Fail-Closed 保护（拒绝匿名访问），除非显式设置 `ALLOW_PUBLIC_WEB=true`。
 
 ## 接口列表
 

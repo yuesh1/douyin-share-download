@@ -5,6 +5,7 @@ export interface Env {
   ORIGIN_TOKEN?: string;
   API_TOKEN?: string;
   APP_PASSWORD?: string;
+  ALLOW_PUBLIC_WEB?: string;
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
   CACHE_TTL_HOURS?: string;

@@ -14,6 +14,14 @@ export function isApiTokenEnabled(env: Env): boolean {
   return typeof env.API_TOKEN === 'string' && env.API_TOKEN.length > 0;
 }
 
+export function isPublicWebAllowed(env: Env): boolean {
+  return (env.ALLOW_PUBLIC_WEB || '').trim().toLowerCase() === 'true';
+}
+
+export function isWebAuthRequired(env: Env): boolean {
+  return isAuthEnabled(env) || (isApiTokenEnabled(env) && !isPublicWebAllowed(env));
+}
+
 export function extractApiToken(request: Request): string | null {
   const authHeader = request.headers.get('Authorization');
   if (authHeader) {
@@ -148,11 +156,14 @@ export function getCookieValue(cookieHeader: string | null, name: string): strin
 }
 
 export async function isAuthenticated(request: Request, env: Env, nowMs = Date.now()): Promise<boolean> {
-  if (!isAuthEnabled(env)) {
+  if (!isWebAuthRequired(env)) {
     return true;
   }
   if (await hasValidApiToken(request, env)) {
     return true;
+  }
+  if (!isAuthEnabled(env)) {
+    return false;
   }
   const token = getCookieValue(request.headers.get('Cookie'), SESSION_COOKIE_NAME);
   if (!token) {

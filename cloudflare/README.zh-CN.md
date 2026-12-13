@@ -54,7 +54,7 @@ npx wrangler secret put ORIGIN_TOKEN
 # 推荐：保护 /api/v1/* 异步任务 API 的访问令牌（支持 Authorization: Bearer 或 X-API-Key）
 npx wrangler secret put API_TOKEN
 
-# 可选：设置后开启内置访问口令登录页；若使用 Cloudflare Access 或直接开放可不设置
+# 推荐：开启内置访问口令登录页。注意：若配置了 API_TOKEN 但未配置 APP_PASSWORD，网页默认拒绝匿名访问（Fail-Closed），除非显式设置环境变量 ALLOW_PUBLIC_WEB=true
 npx wrangler secret put APP_PASSWORD
 
 # 可选：仅当回源 Tunnel 额外启用了 Cloudflare Access Service Token 时配置

@@ -869,7 +869,13 @@ describe('async task API (/api/v1/tasks), API_TOKEN auth, and webhooks', () => {
     });
     const { ctx } = createMockCtx();
 
-    const resp = await handleRequest(new Request('https://dl.example.com/'), env, ctx);
+    const resp = await handleRequest(
+      new Request('https://dl.example.com/', {
+        headers: { Authorization: 'Bearer super-secret-api-token' },
+      }),
+      env,
+      ctx
+    );
     expect(resp.status).toBe(200);
     const html = await resp.text();
 
@@ -1153,5 +1159,94 @@ describe('Remote MCP Server & Agent Skill endpoints', () => {
     expect(mcpConfig.mcpServers['douyin-share-download'].type).toBe('http');
     expect(mcpConfig.mcpServers['douyin-share-download'].url).toBe('https://dl.example.com/mcp');
     expect(mcpConfig.mcpServers['douyin-share-download'].headers?.Authorization).toBe('Bearer <API_TOKEN>');
+  });
+});
+
+describe('security hardening (fail-closed, headers, robots.txt, CSRF)', () => {
+  it('fails closed on web routes when API_TOKEN is set without APP_PASSWORD unless ALLOW_PUBLIC_WEB=true', async () => {
+    const { env } = createTestEnv({ API_TOKEN: 'only-api-token' });
+    const { ctx } = createMockCtx();
+
+    const homeUnauth = await handleRequest(new Request('https://dl.example.com/'), env, ctx);
+    expect(homeUnauth.status).toBe(401);
+    expect(await homeUnauth.text()).toContain('APP_PASSWORD');
+
+    const loginUnauth = await handleRequest(new Request('https://dl.example.com/login'), env, ctx);
+    expect(loginUnauth.status).toBe(401);
+
+    const histUnauth = await handleRequest(new Request('https://dl.example.com/api/history'), env, ctx);
+    expect(histUnauth.status).toBe(401);
+
+    const videoUnauth = await handleRequest(
+      new Request('https://dl.example.com/videos/7401234567890123456'),
+      env,
+      ctx
+    );
+    expect(videoUnauth.status).toBe(401);
+
+    // Valid API_TOKEN is allowed.
+    const histAuthed = await handleRequest(
+      new Request('https://dl.example.com/api/history', {
+        headers: { Authorization: 'Bearer only-api-token' },
+      }),
+      env,
+      ctx
+    );
+    expect(histAuthed.status).toBe(200);
+
+    // Explicit opt-in ALLOW_PUBLIC_WEB=true re-enables public web access while keeping /api/v1 protected.
+    const { env: publicEnv } = createTestEnv({
+      API_TOKEN: 'only-api-token',
+      ALLOW_PUBLIC_WEB: 'true',
+    });
+    const publicHome = await handleRequest(new Request('https://dl.example.com/'), publicEnv, ctx);
+    expect(publicHome.status).toBe(200);
+    const protectedTasks = await handleRequest(
+      new Request('https://dl.example.com/api/v1/tasks'),
+      publicEnv,
+      ctx
+    );
+    expect(protectedTasks.status).toBe(401);
+  });
+
+  it('serves /robots.txt and attaches security headers including CSP on HTML', async () => {
+    const { env } = createTestEnv({ APP_PASSWORD: 'pass' });
+    const { ctx } = createMockCtx();
+
+    const robots = await handleRequest(new Request('https://dl.example.com/robots.txt'), env, ctx);
+    expect(robots.status).toBe(200);
+    expect(await robots.text()).toBe('User-agent: *\nDisallow: /\n');
+    expect(robots.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(robots.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(robots.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(robots.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+
+    const loginPage = await handleRequest(new Request('https://dl.example.com/login'), env, ctx);
+    expect(loginPage.status).toBe(200);
+    expect(loginPage.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+    expect(loginPage.headers.get('X-Frame-Options')).toBe('DENY');
+
+    const redirectResp = await handleRequest(new Request('https://dl.example.com/'), env, ctx);
+    expect(redirectResp.status).toBe(302);
+    expect(redirectResp.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+  });
+
+  it('rejects cross-site POST requests via Sec-Fetch-Site', async () => {
+    const { env } = createTestEnv({ APP_PASSWORD: 'pass' });
+    const { ctx } = createMockCtx();
+
+    const resp = await handleRequest(
+      new Request('https://dl.example.com/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Sec-Fetch-Site': 'cross-site',
+        },
+        body: 'password=pass',
+      }),
+      env,
+      ctx
+    );
+    expect(resp.status).toBe(403);
   });
 });

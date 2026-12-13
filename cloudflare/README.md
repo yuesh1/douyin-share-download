@@ -54,8 +54,8 @@ npx wrangler secret put ORIGIN_TOKEN
 # Recommended: API token protecting /api/v1/* async task endpoints (Authorization: Bearer or X-API-Key)
 npx wrangler secret put API_TOKEN
 
-# Optional: set a passcode to enable built-in login protection
-# Leave unset if you use Cloudflare Access (Zero Trust) or want open access
+# Recommended: set a passcode to enable built-in login protection.
+# Note: when API_TOKEN is configured without APP_PASSWORD, web routes fail closed (401) unless ALLOW_PUBLIC_WEB=true.
 npx wrangler secret put APP_PASSWORD
 
 # Optional: only needed if your Tunnel origin is protected by a Cloudflare Access Service Token

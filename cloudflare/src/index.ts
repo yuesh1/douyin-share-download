@@ -7,6 +7,7 @@ import {
   isApiTokenEnabled,
   isAuthEnabled,
   isAuthenticated,
+  isWebAuthRequired,
   sanitizeNextPath,
   verifyPassword,
 } from './auth';
@@ -54,7 +55,35 @@ function errorResponse(request: Request, message: string, status: number): Respo
   return htmlResponse(renderErrorPage(message), status);
 }
 
+const HTML_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'";
+
+function applySecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('X-Robots-Tag', 'noindex, nofollow');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+  const contentType = headers.get('Content-Type') || '';
+  if (contentType.includes('text/html') && !headers.has('Content-Security-Policy')) {
+    headers.set('Content-Security-Policy', HTML_CSP);
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function checkSameOrigin(request: Request): void {
+  const fetchSite = (request.headers.get('Sec-Fetch-Site') || '').trim().toLowerCase();
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    throw new AppError('请在下载页面内提交请求。', 403);
+  }
+
   const origin = request.headers.get('Origin');
   if (!origin) {
     return;
@@ -69,6 +98,21 @@ function checkSameOrigin(request: Request): void {
   if (originHost !== reqHost) {
     throw new AppError('请在下载页面内提交请求。', 403);
   }
+}
+
+function failClosedWebResponse(request: Request, path: string): Response {
+  if (wantsJson(request) || path.startsWith('/api/') || path === '/mcp.json') {
+    return jsonResponse(
+      { error: 'API 鉴权失败，请提供有效的 Authorization: Bearer <API_TOKEN> 或 X-API-Key。' },
+      401
+    );
+  }
+  return htmlResponse(
+    renderErrorPage(
+      '当前实例已启用 API_TOKEN，但未配置网页访问口令（APP_PASSWORD），已默认拒绝匿名访问。请配置 APP_PASSWORD 后重试，或使用 API_TOKEN 访问。'
+    ),
+    401
+  );
 }
 
 async function handleLoginPost(request: Request, env: Env, url: URL): Promise<Response> {
@@ -166,6 +210,15 @@ export async function handleRequest(
   ctx: ExecutionContext,
   fetcher: typeof fetch = fetch
 ): Promise<Response> {
+  return applySecurityHeaders(await routeRequest(request, env, ctx, fetcher));
+}
+
+async function routeRequest(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  fetcher: typeof fetch
+): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   const isSecure = url.protocol === 'https:';
@@ -173,6 +226,16 @@ export async function handleRequest(
   try {
     if (request.method === 'GET' && path === '/healthz') {
       return jsonResponse({ ok: true });
+    }
+
+    if (request.method === 'GET' && path === '/robots.txt') {
+      return new Response('User-agent: *\nDisallow: /\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+        },
+      });
     }
 
     if (path === '/mcp') {
@@ -213,14 +276,23 @@ export async function handleRequest(
 
     if (path === '/login') {
       if (request.method === 'GET') {
-        if (!isAuthEnabled(env) || (await isAuthenticated(request, env))) {
+        if (!isAuthEnabled(env)) {
+          if (isWebAuthRequired(env) && !(await isAuthenticated(request, env))) {
+            return failClosedWebResponse(request, path);
+          }
+          return Response.redirect(new URL('/', url).toString(), 302);
+        }
+        if (await isAuthenticated(request, env)) {
           return Response.redirect(new URL('/', url).toString(), 302);
         }
         const nextPath = sanitizeNextPath(url.searchParams.get('next'));
         return htmlResponse(renderLoginPage({ next: nextPath }));
       }
       if (request.method === 'POST') {
-        return handleLoginPost(request, env, url);
+        if (!isAuthEnabled(env) && isWebAuthRequired(env)) {
+          return failClosedWebResponse(request, path);
+        }
+        return await handleLoginPost(request, env, url);
       }
       return errorResponse(request, '不支持的请求方法。', 405);
     }
@@ -238,6 +310,9 @@ export async function handleRequest(
     }
 
     if (!(await isAuthenticated(request, env))) {
+      if (!isAuthEnabled(env)) {
+        return failClosedWebResponse(request, path);
+      }
       if (wantsJson(request) || path.startsWith('/api/') || path === '/mcp.json') {
         return jsonResponse({ error: '请先输入访问口令登录。' }, 401);
       }

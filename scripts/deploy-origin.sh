@@ -38,7 +38,7 @@ if [ -f .env ]; then
   fi
 fi
 
-HEALTH_URL="http://127.0.0.1:${PORT}/"
+HEALTH_URL="http://127.0.0.1:${PORT}/healthz"
 echo "Waiting for $HEALTH_URL to become ready ..."
 for attempt in $(seq 1 15); do
   if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null; then

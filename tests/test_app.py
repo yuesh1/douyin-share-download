@@ -104,9 +104,30 @@ class OriginAppTests(unittest.TestCase):
                 '%E6%B5%8B%E8%AF%95%E8%A7%86%E9%A2%91%E6%A0%87%E9%A2%98',
             )
 
-    def test_skill_md_endpoint_without_leaking_origin_token(self):
+    def test_skill_md_and_home_require_origin_token_without_leaking_secret(self):
         os.environ['ORIGIN_TOKEN'] = 'top-secret-origin-token'
-        resp = self.client.get('/skill.md?download=1')
+
+        # Unauthenticated requests to / and /skill.md are rejected when ORIGIN_TOKEN is set.
+        self.assertEqual(self.client.get('/').status_code, 401)
+        self.assertEqual(self.client.get('/skill.md').status_code, 401)
+
+        # /healthz and /robots.txt remain accessible for local health checks and crawlers.
+        health = self.client.get('/healthz')
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.get_json(), {'ok': True})
+        self.assertEqual(health.headers['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(health.headers['X-Frame-Options'], 'DENY')
+        self.assertEqual(health.headers['X-Robots-Tag'], 'noindex, nofollow')
+
+        robots = self.client.get('/robots.txt')
+        self.assertEqual(robots.status_code, 200)
+        self.assertEqual(robots.get_data(as_text=True), 'User-agent: *\nDisallow: /\n')
+
+        headers = {'X-Origin-Token': 'top-secret-origin-token'}
+        with self.client.get('/', headers=headers) as home_resp:
+            self.assertEqual(home_resp.status_code, 200)
+
+        resp = self.client.get('/skill.md?download=1', headers=headers)
         self.assertEqual(resp.status_code, 200)
         self.assertIn('text/markdown', resp.content_type)
         self.assertEqual(resp.headers['Content-Disposition'], 'attachment; filename="SKILL.md"')
@@ -115,8 +136,16 @@ class OriginAppTests(unittest.TestCase):
         self.assertIn('<ORIGIN_TOKEN>', body)
         self.assertNotIn('top-secret-origin-token', body)
 
-        upper = self.client.get('/SKILL.md')
+        upper = self.client.get('/SKILL.md', headers=headers)
         self.assertEqual(upper.status_code, 200)
+
+    def test_download_rejects_cross_site_fetch(self):
+        resp = self.client.post(
+            '/download',
+            data={'text': 'https://www.douyin.com/video/7401234567890123456'},
+            headers={'Accept': 'application/json', 'Sec-Fetch-Site': 'cross-site'},
+        )
+        self.assertEqual(resp.status_code, 403)
 
 
 if __name__ == '__main__':
